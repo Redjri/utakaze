@@ -22,15 +22,51 @@ Belum pernah memakai aplikasi seperti ini? Baca **[Panduan lengkap untuk pemula]
 
 ## Yang bisa dilakukan
 
-- **5 mode lirik:** menyebar di layar, satu baris, gaya film, panel kecil, atau satu kata di tengah
-- **Puluhan animasi** dan preset warna, dengan zoom dan getaran mengikuti beat
-- **Gerak 3D:** teks berputar, melesat, dan melayang dengan perspektif sungguhan
-- **Elemen bergerak:** kelopak, kupu-kupu, lampion, tetesan air, dan lainnya
-- **Font sendiri** dari file `.ttf` atau `.otf`
-- **Bahasa** Indonesia dan Inggris
-- **Ringan:** satu file kecil, tanpa instalasi
+### Mode lirik
 
-![Halaman Tampilan di jendela Utakaze](docs/images/tampilan-id.png)
+| Mode | Tampilannya |
+|---|---|
+| **Menyebar** | Potongan lirik melayang di sekitar layar |
+| **Floating** | Satu baris penuh, dengan baris sebelum dan sesudahnya |
+| **Cinematic** | Teks besar yang menyala kata demi kata, seperti di film |
+| **Compact** | Panel kecil yang tidak banyak memakan tempat |
+| **Per kata** | Satu kata di tengah layar, berganti mengikuti lagu |
+
+### Teks
+
+- 15 pilihan font, ditambah font Anda sendiri dari file `.ttf` atau `.otf`
+- Ukuran, ketebalan, posisi, perataan, dan lebar
+- Puluhan preset warna, atau warna teks dan sorotan pilihan Anda sendiri
+
+### Animasi
+
+Ada 31 animasi, atau pilih preset gerak yang sudah jadi kalau tidak mau mengatur satu per satu. Ini delapan di antaranya:
+
+![Delapan animasi teks Utakaze beserta namanya](docs/images/animations-id.gif)
+
+- **Kedalaman 3D** membuat teks berputar pelan di ruang 3D, untuk hampir semua animasi
+- **Ikuti beat** menambah zoom dan getaran mengikuti musik
+- **Hentakan akhir** memberi hentakan di kata terakhir setiap baris
+
+### Elemen bergerak
+
+Ada 15 elemen yang melayang di sekitar lirik dan ikut bereaksi pada beat. Jumlah dan ukurannya bisa diatur.
+
+![Lima belas elemen bergerak beserta namanya](docs/images/elements-id.gif)
+
+### Tema dan pengaturan
+
+Empat tema mengubah jendela pengaturan, warna, dan ikonnya: **Santai**, **Bebek**, **Kucing**, dan **Bulan**. Setiap perubahan langsung terlihat di lirik.
+
+![Mengganti tema, elemen, gerakan, dan font di Utakaze](docs/images/settings-id.gif)
+
+### Lainnya
+
+- Intro judul lagu sebelum lirik dimulai
+- Waktu lirik bisa digeser kalau terlambat atau terlalu cepat
+- Pengaturan kelancaran, dari hemat sampai halus, yang lebih ringan saat Anda main game
+- Bahasa Indonesia dan Inggris
+- Satu file kecil, tanpa instalasi
 
 ## Tombol cepat
 
@@ -48,11 +84,27 @@ Belum pernah memakai aplikasi seperti ini? Baca **[Panduan lengkap untuk pemula]
 - Suara komputer hanya dianalisis saat itu juga untuk mencari beat. Tidak direkam dan tidak dikirim.
 - Pengaturan dan lirik yang tersimpan ada di `%APPDATA%\Utakaze` di komputer Anda.
 
+## Utakaze di HP
+
+Kami ingin sekali menghadirkan Utakaze di HP juga. Versi ini masih dalam tahap perencanaan, jadi belum ada yang bisa diunduh.
+
+| Perangkat | Status | Rencananya |
+|---|---|---|
+| **Windows 10 dan 11** | Tersedia | Semua yang ada di halaman ini |
+| **Android** | Direncanakan | Lirik melayang di atas aplikasi lain, seperti di Windows |
+| **iPhone dan iPad** | Sedang dijajaki | Lirik di dalam aplikasi Utakaze, karena iOS tidak mengizinkan aplikasi tampil di atas aplikasi lain |
+
+Terima kasih sudah bersabar menunggu. Kabar terbarunya akan kami bagikan di halaman ini begitu ada yang bisa dicoba.
+
 ## Dukung Utakaze
 
-Utakaze gratis. Kalau Anda suka, Anda bisa mendukung pengembangannya lewat **[Saweria](https://saweria.co/redjri)**.
+Utakaze gratis untuk semua orang. Kalau Utakaze membuat waktu mendengarkan musik Anda lebih menyenangkan, Anda boleh memberi dukungan lewat:
 
-Belum bisa berdonasi? Memberi bintang di repositori ini juga sangat membantu.
+### [Donasi di Saweria](https://saweria.co/redjri)
+
+Berapa pun nilainya sangat membantu untuk membuat animasi baru, elemen baru, dan versi HP. Pembayarannya bisa lewat QRIS dan dompet digital.
+
+Donasi sepenuhnya sukarela. Memberi bintang di repositori ini atau mengenalkan Utakaze ke teman juga sama berartinya. Terima kasih!
 
 ## Untuk pengembang
 

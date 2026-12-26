@@ -22,15 +22,51 @@ Never used an app like this? Read the **[step-by-step guide for beginners](docs/
 
 ## What it can do
 
-- **5 lyric modes:** scattered around the screen, one line, film style, a small panel, or one word in the middle
-- **Dozens of animations** and color presets, with zoom and shake that follow the beat
-- **3D motion:** text turns, flies in and floats with real perspective
-- **Moving elements:** petals, butterflies, lanterns, water drops and more
-- **Your own fonts** from `.ttf` or `.otf` files
-- **Languages:** Indonesian and English
-- **Lightweight:** one small file, no installation
+### Lyric modes
 
-![The Look page in the Utakaze window](docs/images/look-en.png)
+| Mode | How it looks |
+|---|---|
+| **Scattered** | Pieces of the lyrics float around your screen |
+| **Floating** | One full line, with the lines before and after it |
+| **Cinematic** | Large text that lights up word by word, like in a film |
+| **Compact** | A small panel that takes up little space |
+| **Word by word** | One word in the middle of the screen, changing with the song |
+
+### Text
+
+- 15 fonts to choose from, plus your own `.ttf` or `.otf` files
+- Size, weight, position, alignment and width
+- Dozens of color presets, or any text and highlight color you like
+
+### Animations
+
+31 animations, or a ready-made motion preset if you'd rather not adjust anything. Here are eight of them:
+
+![Eight Utakaze text animations with their names](docs/images/animations-en.gif)
+
+- **3D depth** makes the text turn slowly in space with almost any animation
+- **Follow beat** adds zoom and shake in time with the music
+- **Final punch** gives the last word of each line an extra kick
+
+### Moving elements
+
+15 elements drift around the lyrics and react to the beat. You choose how many and how big.
+
+![The fifteen moving elements with their names](docs/images/elements-en.gif)
+
+### Themes and settings
+
+Four themes change the settings window, its colors and its icon: **Relax**, **Duck**, **Cat** and **Moon**. Every change shows up on your lyrics right away.
+
+![Changing the theme, element, motion and font in Utakaze](docs/images/settings-en.gif)
+
+### And the rest
+
+- An intro with the song title before the lyrics start
+- Timing you can shift when lyrics are early or late
+- A smoothness setting, from light to smooth, that uses less power while you play games
+- Indonesian and English
+- One small file with nothing to install
 
 ## Shortcuts
 
@@ -48,11 +84,27 @@ Never used an app like this? Read the **[step-by-step guide for beginners](docs/
 - Your computer's sound is only analysed live to find the beat. It is never recorded or sent.
 - Settings and saved lyrics stay in `%APPDATA%\Utakaze` on your computer.
 
+## Utakaze on phones
+
+We would love to bring Utakaze to phones too. These versions are still being planned, so there is nothing to download yet.
+
+| Platform | Status | What we have in mind |
+|---|---|---|
+| **Windows 10 and 11** | Available | Everything on this page |
+| **Android** | Planned | Lyrics floating above your other apps, like on Windows |
+| **iPhone and iPad** | Being explored | Lyrics inside the Utakaze app, because iOS doesn't let apps draw over one another |
+
+Thank you for your patience. We'll share news on this page as soon as there is something to try.
+
 ## Support Utakaze
 
-Utakaze is free. If you enjoy it, you can support its development on **[Saweria](https://saweria.co/redjri)**, a tipping page that takes Indonesian payment methods.
+Utakaze is free for everyone. If it makes your music a little more enjoyable, you're welcome to leave a tip:
 
-Can't donate? Starring this repository helps too.
+### [Donate on Saweria](https://saweria.co/redjri)
+
+Every amount helps with new animations, new elements and the phone versions. Saweria takes Indonesian payment methods, such as QRIS and e-wallets.
+
+Donating is entirely optional. Starring this repository or telling a friend about Utakaze helps just as much. Thank you!
 
 ## For developers
 
