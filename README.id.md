@@ -14,7 +14,7 @@ Lirik lagu yang tampil langsung di layar komputer Anda, mengikuti nyanyiannya ka
 2. **Klik dua kali** file itu. Tidak perlu diinstal.
 3. **Putar lagu** di Spotify atau YouTube Music. Liriknya muncul di layar.
 
-Saat pertama dibuka, ada tutorial singkat yang memandu Anda.
+Saat pertama dibuka, ada tutorial singkat yang memandu Anda. Di akhir tutorial, Anda ditawari pintasan desktop.
 
 > **Muncul "Windows protected your PC"?** Itu karena file ini belum punya tanda tangan digital. Kalau Anda mengunduhnya dari halaman Releases ini, pilih **More info**, lalu **Run anyway**.
 
@@ -47,6 +47,12 @@ Belum pernah memakai aplikasi seperti ini? Baca **[Panduan lengkap untuk pemula]
 - Judul, artis, album, dan panjang lagu dikirim ke [LRCLIB](https://lrclib.net) untuk mencari lirik.
 - Suara komputer hanya dianalisis saat itu juga untuk mencari beat. Tidak direkam dan tidak dikirim.
 - Pengaturan dan lirik yang tersimpan ada di `%APPDATA%\Utakaze` di komputer Anda.
+
+## Dukung Utakaze
+
+Utakaze gratis. Kalau Anda suka, Anda bisa mendukung pengembangannya lewat **[Saweria](https://saweria.co/redjri)**.
+
+Belum bisa berdonasi? Memberi bintang di repositori ini juga sangat membantu.
 
 ## Untuk pengembang
 

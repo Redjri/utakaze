@@ -1,5 +1,6 @@
 //! Jendela kontrol: menggambar tampilan dan menerjemahkan klik menjadi perintah.
 //! Tidak bergantung pada Windows, jadi tampilannya bisa diuji lewat file PNG.
+mod opening;
 mod paint;
 
 use crate::{
@@ -20,7 +21,13 @@ const PAD: f32 = 30.0;
 /// Tinggi bagian judul halaman, yang tidak ikut tergulir.
 const HEADER: f32 = 66.0;
 const PAGES: [&str; 5] = ["Tampilan", "Teks", "Gerak", "Lagu", "Panduan"];
-const STEPS: usize = 5;
+/// Langkah tutorial yang dihitung di garis kemajuan. Yang terakhir menawarkan pintasan desktop.
+const STEPS: usize = 6;
+/// Catatan untuk yang belum mau membuat pintasan.
+const NOTE: usize = STEPS;
+const DONE: usize = NOTE + 1;
+/// Jarak geser saat berganti halaman.
+const SLIDE: f32 = 26.0;
 
 /// Semua yang perlu diketahui jendela kontrol tentang lagu dan overlay.
 #[derive(Clone, Debug)]
@@ -64,6 +71,7 @@ pub enum Command {
     PickHighlightColor,
     AddFont,
     OpenFontFolder,
+    AddShortcut,
     Quit,
 }
 
@@ -116,6 +124,24 @@ pub struct Control {
     pub own_fonts: Vec<String>,
     /// Daftar pilihan yang sedang terbuka. Hanya satu, supaya halamannya tetap pendek.
     open: Option<&'static str>,
+    opening: Option<opening::Opening>,
+    /// Sisa geseran halaman yang baru dibuka.
+    slide: f32,
+    /// Garis di bawah judul halaman: letak dan lebarnya sekarang, lalu tujuannya.
+    line: Option<[f32; 2]>,
+    line_to: [f32; 2],
+    /// Garis kemajuan tutorial yang sedang terlihat.
+    progress: f32,
+}
+
+/// Mendekati tujuan dengan halus. Mengembalikan true selama belum sampai.
+fn approach(value: &mut f32, target: f32, delta: f32, close: f32) -> bool {
+    let rest = target - *value;
+    if rest == 0.0 {
+        return false;
+    }
+    *value = if rest.abs() < close { target } else { *value + rest * (1.0 - (-delta / 0.07).exp()) };
+    true
 }
 
 impl Control {
@@ -124,6 +150,7 @@ impl Control {
             fonts: Fonts::default(), scene: None, thumbnails: (0, Vec::new()), page: 0, step: 0,
             image: Pixmap::new(width.max(1), height.max(1)).unwrap(),
             scale, scroll: 0.0, scroll_to: 0.0, content: 0.0, hits: Vec::new(), hovered: None, dragging: None, own_fonts: Vec::new(), open: None,
+            opening: None, slide: 0.0, line: None, line_to: [0.0; 2], progress: 0.0,
         }
     }
 
@@ -144,12 +171,18 @@ impl Control {
     pub fn draw(&mut self, view: &View, settings: &Settings) {
         language::set(settings.language);
         self.hits.clear();
+        if let Some(opening) = &mut self.opening {
+            return opening.draw(&mut self.image, &mut self.fonts, self.scale, settings.theme);
+        }
         self.draw_panel(settings, view);
         self.draw_player(view, settings);
     }
 
     /// Hanya bagian kiri, dipanggil beberapa kali per detik selama lagu berjalan.
     pub fn draw_player(&mut self, view: &View, settings: &Settings) {
+        if self.opening.is_some() {
+            return;
+        }
         self.hits.retain(|hit| hit.in_panel);
         let (width, height) = self.size();
         let left = width - PANEL;
@@ -231,7 +264,7 @@ impl Control {
         let mut panel = Panel {
             p: Painter::new(&mut self.image, &mut self.fonts, self.scale),
             x: left + PAD, width: PANEL - PAD * 2.0, y: HEADER + 14.0 - self.scroll,
-            colors, hits: Vec::new(), hovered: self.hovered, open: self.open,
+            colors, hits: Vec::new(), hovered: self.hovered, open: self.open, progress: self.progress,
         };
         panel.p.fill(Rect::new(left, 0.0, PANEL, height), 0.0, colors.panel, 1.0);
 
@@ -245,6 +278,7 @@ impl Control {
             x += width + 24.0;
         }
 
+        panel.x += self.slide;
         match self.page {
             _ if !settings.guided => panel.tutorial(self.step, settings, view),
             0 => {
@@ -330,6 +364,7 @@ impl Control {
             }
             _ => {
                 panel.options("Bahasa", Language::ALL, settings.language, Language::label, |s, v| s.language = v);
+                panel.link_to("Buat pintasan di desktop", Command::AddShortcut);
                 panel.link("Ulangi tutorial awal", |s| s.guided = false);
                 panel.rule();
                 for (title, text) in HELP {
@@ -345,8 +380,14 @@ impl Control {
             let color = if i == self.page { colors.ink } else if panel.hovered == Some(i) { colors.accent } else { colors.soft };
             panel.p.text(t(PAGES[i]), x, 24.0, 18.0, Font::Mincho, Weight::Medium, color);
             if i == self.page {
-                panel.p.fill(Rect::new(x, 52.0, width, 2.0), 0.0, colors.accent, 1.0);
+                self.line_to = [x, width];
             }
+        }
+        if settings.guided {
+            let [x, width] = *self.line.get_or_insert(self.line_to);
+            panel.p.fill(Rect::new(x, 52.0, width, 2.0), 0.0, colors.accent, 1.0);
+        } else {
+            self.line = None;
         }
 
         let (hits, bottom) = (std::mem::take(&mut panel.hits), panel.y + 24.0);
@@ -381,6 +422,9 @@ impl Control {
     }
 
     pub fn press(&mut self, x: f32, y: f32, settings: &mut Settings, view: &View) -> Outcome {
+        if self.opening.take().is_some() {
+            return Outcome::Page; // Klik melewati layar pembuka
+        }
         let Some(index) = self.find(x, y) else { return Outcome::Nothing };
         match &self.hits[index].action {
             Action::Edit(edit) => {
@@ -389,10 +433,11 @@ impl Control {
             }
             Action::Command(command) => Outcome::Command(*command),
             Action::Step(step) => {
-                (self.step, self.scroll, self.scroll_to) = (*step, 0.0, 0.0);
-                if *step >= STEPS {
-                    (self.step, self.page) = (0, 0);
-                    settings.guided = true;
+                let step = *step;
+                self.slide = if step > self.step { SLIDE } else { -SLIDE };
+                (self.step, self.scroll, self.scroll_to) = (step, 0.0, 0.0);
+                if step >= DONE {
+                    self.finish_tutorial(settings);
                     return Outcome::Changed;
                 }
                 Outcome::Page
@@ -403,6 +448,11 @@ impl Control {
             }
             Action::Page(page) => {
                 let page = *page;
+                self.slide = match page.cmp(&self.page) {
+                    std::cmp::Ordering::Greater => SLIDE,
+                    std::cmp::Ordering::Less => -SLIDE,
+                    _ => 0.0,
+                };
                 self.open_page(page);
                 Outcome::Page
             }
@@ -431,8 +481,31 @@ impl Control {
         self.dragging = None;
     }
 
+    pub fn finish_tutorial(&mut self, settings: &mut Settings) {
+        (self.step, self.progress, self.slide) = (0, 0.0, SLIDE);
+        (self.page, self.scroll, self.scroll_to) = (0, 0.0, 0.0);
+        settings.guided = true;
+    }
+
+    /// Menampilkan layar pembuka. Halaman utamanya disiapkan lebih dulu lewat `prepare`.
+    pub fn start_opening(&mut self) {
+        self.opening = Some(opening::Opening::new());
+    }
+
+    pub fn is_opening(&self) -> bool {
+        self.opening.is_some()
+    }
+
+    /// Memuat font dan gambar selama layar pembuka tampil, supaya sesudahnya tidak tersendat.
+    pub fn prepare(&mut self, view: &View, settings: &Settings) {
+        let opening = self.opening.take();
+        self.draw(view, settings);
+        self.opening = opening;
+        self.draw(view, settings);
+    }
+
     pub fn open_step(&mut self, step: usize) {
-        self.step = step;
+        (self.step, self.progress) = (step, step as f32);
     }
 
     pub fn unfold(&mut self, name: &'static str) {
@@ -448,14 +521,24 @@ impl Control {
         self.scroll_to = (self.scroll_to - steps * 90.0).clamp(0.0, limit);
     }
 
-    /// Menggulir sedikit demi sedikit ke tujuannya. Mengembalikan true jika bergerak.
+    /// Satu langkah semua gerakan di jendela ini. Mengembalikan true jika perlu digambar ulang.
     pub fn glide(&mut self, delta: f32) -> bool {
-        let rest = self.scroll_to - self.scroll;
-        if rest == 0.0 {
-            return false;
+        if let Some(opening) = &mut self.opening {
+            opening.time += delta;
+            if opening.time >= opening::LENGTH {
+                self.opening = None;
+            }
+            return true;
         }
-        self.scroll = if rest.abs() < 0.4 { self.scroll_to } else { self.scroll + rest * (1.0 - (-delta / 0.07).exp()) };
-        true
+        let mut moving = approach(&mut self.scroll, self.scroll_to, delta, 0.4);
+        moving |= approach(&mut self.slide, 0.0, delta, 0.3);
+        moving |= approach(&mut self.progress, self.step.min(STEPS - 1) as f32, delta, 0.005);
+        if let Some(line) = &mut self.line {
+            for (value, target) in line.iter_mut().zip(self.line_to) {
+                moving |= approach(value, target, delta, 0.3);
+            }
+        }
+        moving
     }
 
     pub fn is_gliding(&self) -> bool {
@@ -504,6 +587,7 @@ struct Panel<'a> {
     hits: Vec<(Rect, Action)>,
     hovered: Option<usize>,
     open: Option<&'static str>,
+    progress: f32,
 }
 
 const ROW: f32 = 34.0;
@@ -581,13 +665,16 @@ impl Panel<'_> {
     /// Tutorial untuk orang yang baru pertama kali membuka Utakaze.
     fn tutorial(&mut self, step: usize, settings: &Settings, view: &View) {
         self.y -= HEADER - 24.0;
-        let title = ["Selamat datang", "Sambungkan musik Anda", "Lirik mau tampil seperti apa?", "Pilih gerakannya", "Sebelum mulai"][step.min(STEPS - 1)];
+        let title = ["Selamat datang", "Sambungkan musik Anda", "Lirik mau tampil seperti apa?", "Pilih gerakannya", "Sebelum mulai", "Tambahkan pintasan ke desktop?", "Tidak apa-apa"][step.min(NOTE)];
         self.p.text(t(title), self.x, self.y, 23.0, Font::Mincho, Weight::Medium, self.colors.ink);
         // Kemajuan: satu ruas garis untuk setiap langkah
         let part = (self.width - 8.0 * (STEPS - 1) as f32) / STEPS as f32;
         for i in 0..STEPS {
-            let color = if i <= step { self.colors.accent } else { self.colors.line };
-            self.p.fill(Rect::new(self.x + i as f32 * (part + 8.0), self.y + 44.0, part, 2.0), 0.0, color, 1.0);
+            let (x, filled) = (self.x + i as f32 * (part + 8.0), (self.progress + 1.0 - i as f32).clamp(0.0, 1.0));
+            self.p.fill(Rect::new(x, self.y + 44.0, part, 2.0), 0.0, self.colors.line, 1.0);
+            if filled > 0.01 {
+                self.p.fill(Rect::new(x, self.y + 44.0, part * filled, 2.0), 0.0, self.colors.accent, 1.0);
+            }
         }
         self.y += 70.0;
         let ink = self.colors.ink;
@@ -642,28 +729,38 @@ impl Panel<'_> {
                 self.y += 6.0;
                 self.y += self.p.paragraph("Semua bisa diatur lebih rinci nanti di halaman Gerak.", self.x, self.y, self.width, 13.0, self.colors.soft);
             }
-            _ => {
+            4 => {
                 self.topic("Menutup jendela ini", "Lirik tetap berjalan. Buka lagi lewat ikon Utakaze di dekat jam Windows. Untuk berhenti, tekan Keluar.");
                 self.topic("Tombol cepat", "Ctrl+Alt+L menyembunyikan lirik. Ctrl+Alt+M menggeser letaknya, kecuali di mode Menyebar.");
                 self.topic("Lirik terlambat atau terlalu cepat", "Terlambat: tekan Ctrl+Alt+titik. Terlalu cepat: tekan Ctrl+Alt+koma. Tekan beberapa kali sampai pas.");
                 self.topic("Butuh bantuan?", "Jawaban singkat dan tutorial ini ada di halaman Panduan.");
             }
+            NOTE => {
+                self.y += self.p.paragraph("Pintasan bisa ditambahkan kapan saja. Buka halaman Panduan, lalu tekan Buat pintasan di desktop.", self.x, self.y, self.width, 15.0, ink) + 12.0;
+            }
+            _ => {
+                self.y += self.p.paragraph("Dengan pintasan, Utakaze bisa dibuka langsung dari desktop, tanpa mencari filenya lagi.", self.x, self.y, self.width, 15.0, ink) + 12.0;
+                self.y += self.p.paragraph("Kalau Utakaze.exe nanti dipindahkan, buat pintasannya sekali lagi dari halaman Panduan.", self.x, self.y, self.width, 13.0, self.colors.soft);
+            }
         }
 
         self.y += 20.0;
         self.rule();
-        let last = step + 1 >= STEPS;
-        let mut buttons = vec![(if last { "Mulai pakai Utakaze" } else { "Lanjut" }, step + 1, true)];
+        let mut buttons = match step {
+            NOTE => vec![("Mulai pakai Utakaze", Action::Step(DONE), true)],
+            _ if step + 1 == STEPS => vec![("Ya, tambahkan", Action::Command(Command::AddShortcut), true), ("Tidak, nanti saja", Action::Step(NOTE), false)],
+            _ => vec![("Lanjut", Action::Step(step + 1), true)],
+        };
         if step > 0 {
-            buttons.push(("Kembali", step - 1, false));
+            buttons.push(("Kembali", Action::Step(step - 1), false));
         }
-        if !last {
-            buttons.push(("Lewati tutorial", STEPS, false));
+        if step + 1 < STEPS {
+            buttons.push(("Lewati tutorial", Action::Step(DONE), false));
         }
         let mut x = self.x;
-        for (label, target, main) in buttons {
+        for (label, action, main) in buttons {
             let width = self.word(label, x, self.y, main);
-            self.hits.push((Rect::new(x - 9.0, self.y, width + 18.0, 34.0), Action::Step(target)));
+            self.hits.push((Rect::new(x - 9.0, self.y, width + 18.0, 34.0), action));
             x += width + 26.0;
         }
         self.y += ROW;
@@ -793,11 +890,19 @@ impl Panel<'_> {
     }
 
     fn link(&mut self, text: &str, edit: fn(&mut Settings)) {
+        self.link_with(text, Action::Edit(Box::new(edit)));
+    }
+
+    fn link_to(&mut self, text: &str, command: Command) {
+        self.link_with(text, Action::Command(command));
+    }
+
+    fn link_with(&mut self, text: &str, action: Action) {
         self.y += 6.0;
         let color = self.tone(false);
         let width = self.p.width(text, 14.0);
         self.p.label(text, self.x, self.y + 7.0, 14.0, color);
-        self.edit(Rect::new(self.x, self.y, width, 30.0), edit);
+        self.hits.push((Rect::new(self.x, self.y, width, 30.0), action));
         self.y += ROW;
     }
 
@@ -856,7 +961,7 @@ pub(crate) mod tests {
     fn everything_is_translated() {
         let draw_all = |language| {
             for (mode, source) in Mode::ALL.iter().zip(Source::ALL.iter().cycle()) {
-                for page in 0..PAGES.len() + STEPS {
+                for page in 0..PAGES.len() + DONE {
                     let settings = Settings { language, mode: *mode, source: *source, guided: page < PAGES.len(), ..Default::default() };
                     let mut control = Control::new(800, 4000, 1.0);
                     for open in [None, Some("Preset warna"), Some("Elemen"), Some("Font"), Some("Preset gerak"), Some("Animasi")] {
@@ -886,9 +991,9 @@ pub(crate) mod tests {
             let mut control = Control::new(800, 4000, 1.0);
             control.own_fonts = vec!["Font Saya.ttf".into()];
             let view = View { player: Player::Demo, duration: 60.0, ..Default::default() };
-            for page in 0..PAGES.len() + STEPS {
+            for page in 0..PAGES.len() + DONE {
             for open in [None, Some("Preset warna"), Some("Elemen"), Some("Font"), Some("Preset gerak"), Some("Animasi")] {
-            control.open = open;
+            (control.open, control.slide) = (open, 0.0);
             settings.guided = page < PAGES.len();
             (control.page, control.step) = (page.min(PAGES.len() - 1), page.saturating_sub(PAGES.len()));
             control.draw(&view, &settings);
@@ -899,7 +1004,7 @@ pub(crate) mod tests {
                 control.release();
                 settings = Settings { mode: *mode, guided: page < PAGES.len(), ..Default::default() };
                 (control.page, control.step) = (page.min(PAGES.len() - 1), page.saturating_sub(PAGES.len()));
-                control.open = open;
+                (control.open, control.slide) = (open, 0.0);
                 control.draw(&view, &settings);
             }
             }
@@ -918,5 +1023,38 @@ pub(crate) mod tests {
         assert_eq!(settings.font_size, 15.0);
         control.drag(area.x + area.w - 8.0, &mut settings, &View::default());
         assert_eq!(settings.font_size, 96.0);
+    }
+
+    #[test]
+    fn opening_ends_by_itself_or_with_a_click() {
+        let (mut settings, view) = (Settings::default(), View::default());
+        let mut control = Control::new(800, 680, 1.0);
+        control.start_opening();
+        control.prepare(&view, &settings);
+        assert!(control.hits.is_empty());
+        while control.is_opening() {
+            control.glide(0.1);
+        }
+        control.draw(&view, &settings);
+        assert!(!control.hits.is_empty());
+
+        control.start_opening();
+        assert!(matches!(control.press(5.0, 5.0, &mut settings, &view), Outcome::Page));
+        assert!(!control.is_opening());
+    }
+
+    #[test]
+    fn declining_the_shortcut_shows_a_note_first() {
+        let (mut settings, view) = (Settings { guided: false, ..Default::default() }, View::default());
+        let mut control = Control::new(800, 680, 1.0);
+        control.open_step(STEPS - 1);
+        for expected in [NOTE, 0] {
+            control.draw(&view, &settings);
+            let is_next = |hit: &&Hit| matches!(hit.action, Action::Step(step) if step >= NOTE);
+            let area = control.hits.iter().find(is_next).unwrap().area;
+            control.press(area.x + 5.0, area.y + 5.0, &mut settings, &view);
+            assert_eq!(control.step, expected);
+            assert_eq!(settings.guided, expected == 0);
+        }
     }
 }

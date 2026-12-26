@@ -15,6 +15,8 @@ Panduan ini untuk Anda yang baru pertama kali memakai Utakaze. Ikuti dari atas k
 
 Jendela Utakaze terbuka dan menampilkan tutorial. Pilih bahasa Anda, lalu tekan **Lanjut**.
 
+Supaya mudah dibuka lagi, jawab **Ya, tambahkan** di akhir tutorial. Kalau terlewat, tekan **Buat pintasan di desktop** di halaman **Panduan**. Pindahkan dulu `Utakaze.exe` ke folder tetap, karena pintasannya mengikuti letak file itu.
+
 ## 2. Menyambungkan Spotify
 
 1. Buka **aplikasi Spotify** di komputer (bukan di HP).
@@ -123,5 +125,5 @@ Beberapa game memakai layar penuh eksklusif, sehingga tidak ada jendela lain yan
 ## Menghapus Utakaze
 
 1. Tekan **Keluar** di jendela Utakaze.
-2. Hapus file `Utakaze.exe`.
+2. Hapus file `Utakaze.exe` dan pintasannya di desktop, kalau ada.
 3. Untuk menghapus pengaturannya juga, tekan **Windows + R**, ketik `%APPDATA%`, tekan Enter, lalu hapus folder **Utakaze**.

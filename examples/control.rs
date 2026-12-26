@@ -12,9 +12,25 @@ fn main() {
         control.draw(&view, &settings);
         control.image().save_png(format!("{folder}/{name}.png")).unwrap();
     };
+    // Beberapa saat dari layar pembuka
+    for (i, theme) in THEMES.iter().enumerate() {
+        let settings = Settings { theme: theme.theme, ..Default::default() };
+        let mut control = Control::new(WIDTH as u32, HEIGHT as u32, 1.0);
+        control.start_opening();
+        for frame in 0..20 {
+            control.draw(&view, &settings);
+            if frame % 5 == 0 {
+                control.image().save_png(format!("{folder}/opening-{i}-{frame:02}.png")).unwrap();
+            }
+            control.glide(0.099);
+        }
+    }
     for (i, theme) in THEMES.iter().enumerate() {
         for language in Language::ALL {
             let base = Settings { language: *language, theme: theme.theme, mode: Mode::ALL[i], text_color: theme.text, highlight_color: theme.highlight, ..Default::default() };
+            for step in 5..7 {
+                save(format!("{}-{i}-step{step}", language.label()), Settings { guided: false, ..base.clone() }, 0, step);
+            }
             for page in 0..5 {
                 save(format!("{}-{i}-page{page}", language.label()), base.clone(), page, 0);
                 save(format!("{}-{i}-step{page}", language.label()), Settings { guided: false, ..base.clone() }, 0, page);

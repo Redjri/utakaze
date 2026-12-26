@@ -7,14 +7,14 @@ use crate::{
     text,
     settings::{Color, Font, Language, Settings, SettingsStore, Theme},
 };
-use std::{cell::RefCell, path::PathBuf, sync::{Arc, Mutex}, time::Instant};
+use std::{cell::RefCell, os::windows::ffi::OsStrExt, path::PathBuf, sync::{Arc, Mutex}, time::Instant};
 use windows::{
-    core::{w, PCWSTR},
+    core::{w, Error, Interface, PCWSTR},
     Win32::{
         Foundation::*,
         Graphics::{Dwm::*, Gdi::*},
         Globalization::GetUserDefaultUILanguage,
-        System::{LibraryLoader::GetModuleHandleW, Memory::{GetProcessHeap, HeapCompact, HEAP_FLAGS}},
+        System::{Com::*, LibraryLoader::GetModuleHandleW, Memory::{GetProcessHeap, HeapCompact, HEAP_FLAGS}},
         UI::{
             Controls::Dialogs::*,
             HiDpi::*,
@@ -33,13 +33,15 @@ const TICK: usize = 1;
 const SAVE: usize = 2;
 const MOVE: usize = 3;
 /// Lama perpindahan dari tampilan lama ke yang baru, dalam detik.
-const BLEND: f32 = 0.16;
+const BLEND: f32 = 0.18;
+const LONG_BLEND: f32 = 0.45;
 
 /// Pekerjaan yang membuka jendela lain. Dijalankan setelah `App` tidak sedang dipakai.
 enum Later {
     PickColor { highlight: bool, current: Color },
     TrayMenu,
     AddFont,
+    AddShortcut,
 }
 
 struct App {
@@ -54,6 +56,8 @@ struct App {
     mailbox: Mailbox,
     icon: HICON,
     icon_theme: Option<Theme>,
+    /// Kapan gerakan di jendela kontrol terakhir dihitung.
+    moved_at: Option<Instant>,
 }
 
 /// Gambar terakhir jendela kontrol, dalam bentuk yang dipakai Windows.
@@ -62,16 +66,22 @@ struct Surface {
     width: i32,
     height: i32,
     /// Tampilan sebelumnya, hanya ada selama sedang berganti.
-    before: Option<(Vec<u8>, Instant)>,
+    before: Option<Before>,
+}
+
+struct Before {
+    image: Vec<u8>,
+    since: Instant,
+    length: f32,
 }
 
 impl Surface {
     /// Mencampur sepotong tampilan lama dan baru. `start` = letak potongannya dalam byte.
     fn mix(&self, new: &[u8], start: usize, out: &mut Vec<u8>) {
         out.clear();
-        match self.before.as_ref().filter(|(before, _)| before.len() >= start + new.len()) {
-            Some((before, since)) => {
-                let amount = (crate::motion::ease_in_out(since.elapsed().as_secs_f32() / BLEND) * 256.0) as u32;
+        match self.before.as_ref().filter(|before| before.image.len() >= start + new.len()) {
+            Some(Before { image: before, since, length }) => {
+                let amount = (crate::motion::ease_in_out(since.elapsed().as_secs_f32() / length) * 256.0) as u32;
                 out.extend(before[start..].iter().zip(new).map(|(a, b)| ((*a as u32 * (256 - amount) + *b as u32 * amount) >> 8) as u8));
             }
             None => out.extend_from_slice(new),
@@ -79,7 +89,7 @@ impl Surface {
     }
 
     fn finished(&self) -> bool {
-        self.before.as_ref().is_none_or(|(_, since)| since.elapsed().as_secs_f32() >= BLEND)
+        self.before.as_ref().is_none_or(|before| before.since.elapsed().as_secs_f32() >= before.length)
     }
 }
 
@@ -131,7 +141,26 @@ fn add_font(file: &std::path::Path) -> Option<String> {
     Some(name)
 }
 
+/// Membuat pintasan ke file .exe ini di desktop. Pintasan yang lama ditimpa.
+unsafe fn add_shortcut() -> windows::core::Result<()> {
+    let program = std::env::current_exe().map_err(|_| Error::from(E_FAIL))?;
+    // Ditanyakan ke Windows, karena desktop bisa berada di folder OneDrive
+    let place = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None)?;
+    let desktop = place.to_string();
+    CoTaskMemFree(Some(place.0 as _));
+    let target = PathBuf::from(desktop.map_err(|_| Error::from(E_FAIL))?).join("Utakaze.lnk");
+
+    let path = |path: &std::path::Path| path.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
+    let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+    link.SetPath(PCWSTR(path(&program).as_ptr()))?;
+    if let Some(folder) = program.parent() {
+        link.SetWorkingDirectory(PCWSTR(path(folder).as_ptr()))?;
+    }
+    link.cast::<IPersistFile>()?.Save(PCWSTR(path(&target).as_ptr()), true)
+}
+
 pub unsafe fn run() {
+    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     let instance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
     let class = |name, procedure| WNDCLASSW {
         style: CS_HREDRAW | CS_VREDRAW,
@@ -166,11 +195,11 @@ pub unsafe fn run() {
 
     APP.set(Some(App {
         main, control: None, settings, store, view: View::default(), view_at: Instant::now(), second: -1,
-        shared, mailbox: mailbox.clone(), icon: HICON::default(), icon_theme: None,
+        shared, mailbox: mailbox.clone(), icon: HICON::default(), icon_theme: None, moved_at: None,
     }));
     with_app(|app| {
         app.update_icon();
-        app.open();
+        app.open(true);
     });
     let keys = [(1, VK_L), (2, VK_M), (3, VK_OEM_PERIOD), (4, VK_OEM_COMMA)];
     for (id, key) in keys {
@@ -215,6 +244,7 @@ impl App {
             Command::PickTextColor => return Some(Later::PickColor { highlight: false, current: self.settings.text_color }),
             Command::PickHighlightColor => return Some(Later::PickColor { highlight: true, current: self.settings.highlight_color }),
             Command::AddFont => return Some(Later::AddFont),
+            Command::AddShortcut => return Some(Later::AddShortcut),
             Command::OpenFontFolder => {
                 let folder = font_folder();
                 let _ = std::fs::create_dir_all(&folder);
@@ -228,6 +258,10 @@ impl App {
 
     /// Dipanggil sebelum tampilan berubah, supaya perubahannya memudar dan tidak berkedip.
     fn soften(&self) {
+        self.blend(BLEND);
+    }
+
+    fn blend(&self, length: f32) {
         let Some((window, control)) = &self.control else { return };
         if control.is_dragging() || control.is_gliding() {
             return;
@@ -236,7 +270,7 @@ impl App {
             let new = control.image().data();
             let mut now = Vec::with_capacity(new.len());
             surface.mix(new, 0, &mut now);
-            surface.before = Some((now, Instant::now()));
+            surface.before = Some(Before { image: now, since: Instant::now(), length });
         });
         unsafe { SetTimer(Some(*window), MOVE, 10, None); }
     }
@@ -245,7 +279,14 @@ impl App {
     fn animate(&mut self) {
         let Some((window, control)) = &mut self.control else { return };
         let window = *window;
-        let moving = control.glide(0.016);
+        // Waktu yang sebenarnya, supaya kecepatannya sama di komputer lambat dan cepat
+        let now = Instant::now();
+        let passed = self.moved_at.replace(now).map_or(0.016, |before| (now - before).as_secs_f32().min(0.05));
+        let opening = control.is_opening();
+        let moving = control.glide(passed);
+        if opening && !control.is_opening() {
+            self.blend(LONG_BLEND);
+        }
         if moving {
             self.redraw(true);
         }
@@ -259,6 +300,7 @@ impl App {
             let _ = InvalidateRect(Some(window), None, false);
             if done && !moving {
                 let _ = KillTimer(Some(window), MOVE);
+                self.moved_at = None;
             }
         }
     }
@@ -268,7 +310,8 @@ impl App {
         self.changed();
     }
 
-    fn open(&mut self) {
+    /// `first` = aplikasi baru dijalankan, jadi tampilkan layar pembuka.
+    fn open(&mut self, first: bool) {
         unsafe {
             if let Some((window, _)) = &self.control {
                 let _ = ShowWindow(*window, SW_RESTORE);
@@ -285,6 +328,9 @@ impl App {
             SendMessageW(window, WM_SETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(self.icon.0 as isize)));
             let mut control = Control::new(1, 1, scale);
             control.own_fonts = own_fonts();
+            if first {
+                control.start_opening();
+            }
             self.control = Some((window, control));
             self.paint_title_bar();
             self.resize();
@@ -292,6 +338,14 @@ impl App {
             SetTimer(Some(window), TICK, 250, None);
             let _ = ShowWindow(window, SW_SHOW);
             let _ = SetForegroundWindow(window);
+            if first {
+                let _ = UpdateWindow(window);
+                if let Some((_, control)) = &mut self.control {
+                    control.prepare(&self.view, &self.settings);
+                }
+                self.moved_at = None;
+                SetTimer(Some(window), MOVE, 10, None);
+            }
         }
     }
 
@@ -516,6 +570,29 @@ unsafe fn run_later(later: Later) {
                 app.changed();
             });
         }
+        Later::AddShortcut => {
+            let owner = with_app(|app| app.control.as_ref().map(|c| c.0)).flatten().unwrap_or_default();
+            let done = add_shortcut();
+            // Dari tutorial: langsung lanjut ke halaman utama
+            let tutorial = with_app(|app| {
+                let App { control: Some((_, control)), settings, .. } = app else { return false };
+                if settings.guided {
+                    return false;
+                }
+                control.finish_tutorial(settings);
+                app.changed();
+                true
+            });
+            if tutorial == Some(true) && done.is_ok() {
+                return;
+            }
+            let (text, icon) = match done {
+                Ok(()) => ("Pintasan Utakaze sudah ada di desktop. Kalau Utakaze.exe nanti dipindahkan, buat pintasannya sekali lagi.", MB_ICONINFORMATION),
+                Err(_) => ("Pintasan tidak bisa dibuat di desktop.", MB_ICONWARNING),
+            };
+            let message = wide(t(text));
+            MessageBoxW(Some(owner), PCWSTR(message.as_ptr()), w!("Utakaze"), icon);
+        }
         Later::TrayMenu => {
             let Some((main, visible)) = with_app(|app| (app.main, app.view.visible)) else { return };
             let Ok(menu) = CreatePopupMenu() else { return };
@@ -530,7 +607,7 @@ unsafe fn run_later(later: Later) {
             let chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, cursor.x, cursor.y, None, main, None);
             let _ = DestroyMenu(menu);
             with_app(|app| match chosen.0 {
-                1 => app.open(),
+                1 => app.open(false),
                 2 => app.mailbox.send(Message::Command(Command::ToggleVisible)),
                 3 => app.mailbox.send(Message::Command(Command::ToggleEditing)),
                 4 => PostQuitMessage(0),
@@ -543,7 +620,7 @@ unsafe fn run_later(later: Later) {
 unsafe extern "system" fn main_procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match message {
         VIEW_CHANGED => { with_app(App::view_changed); }
-        OPEN => { with_app(App::open); }
+        OPEN => { with_app(|app| app.open(false)); }
         WM_TIMER if w.0 == SAVE => {
             let _ = KillTimer(Some(window), SAVE);
             with_app(|app| app.save());
@@ -558,7 +635,7 @@ unsafe extern "system" fn main_procedure(window: HWND, message: u32, w: WPARAM, 
             });
         }
         TRAY => match l.0 as u32 {
-            WM_LBUTTONUP => { with_app(App::open); }
+            WM_LBUTTONUP => { with_app(|app| app.open(false)); }
             WM_RBUTTONUP => run_later(Later::TrayMenu),
             _ => {}
         },

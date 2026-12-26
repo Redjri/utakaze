@@ -14,7 +14,7 @@ Song lyrics right on your computer screen, following the singing word by word. W
 2. **Double-click** the file. There is nothing to install.
 3. **Play a song** on Spotify or YouTube Music. The lyrics appear on your screen.
 
-A short tutorial guides you the first time you open it.
+A short tutorial guides you the first time you open it. At the end it offers to add a desktop shortcut.
 
 > **Seeing "Windows protected your PC"?** That's because the file isn't digitally signed yet. If you downloaded it from this Releases page, choose **More info**, then **Run anyway**.
 
@@ -47,6 +47,12 @@ Never used an app like this? Read the **[step-by-step guide for beginners](docs/
 - The title, artist, album and length of the song are sent to [LRCLIB](https://lrclib.net) to find lyrics.
 - Your computer's sound is only analysed live to find the beat. It is never recorded or sent.
 - Settings and saved lyrics stay in `%APPDATA%\Utakaze` on your computer.
+
+## Support Utakaze
+
+Utakaze is free. If you enjoy it, you can support its development on **[Saweria](https://saweria.co/redjri)**, a tipping page that takes Indonesian payment methods.
+
+Can't donate? Starring this repository helps too.
 
 ## For developers
 

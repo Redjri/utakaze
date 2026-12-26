@@ -97,6 +97,21 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// Emblem tema: samar seluruhnya, dan penuh dari bawah setinggi `filled`.
+    pub fn emblem(&mut self, image: &Pixmap, x: f32, y: f32, filled: f32, alpha: f32) {
+        let (x, y) = ((x * self.scale).round() as i32, (y * self.scale).round() as i32);
+        let mut draw = |image: &Pixmap, y: i32, opacity: f32| {
+            self.image.draw_pixmap(x, y, image.as_ref(), &PixmapPaint { opacity, ..Default::default() }, Transform::identity(), None);
+        };
+        draw(image, y, 0.22 * alpha);
+        let hidden = ((1.0 - filled) * image.height() as f32) as u32;
+        if let Some(mut lower) = Pixmap::new(image.width(), image.height() - hidden.min(image.height())) {
+            let skip = (hidden * image.width() * 4) as usize;
+            lower.data_mut().copy_from_slice(&image.data()[skip..]);
+            draw(&lower, y + hidden as i32, alpha);
+        }
+    }
+
     /// Menulis teks. `y` adalah tepi atas baris.
     #[allow(clippy::too_many_arguments)]
     pub fn text(&mut self, text: &str, x: f32, y: f32, size: f32, font: Font, weight: Weight, color: Color) {

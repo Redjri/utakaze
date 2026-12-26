@@ -15,6 +15,8 @@ This guide is for first-time users. Follow it from top to bottom. It usually tak
 
 The Utakaze window opens with a tutorial. Pick your language and press **Next**.
 
+To open it easily next time, answer **Yes, add it** at the end of the tutorial. If you skipped that, press **Create a desktop shortcut** on the **Guide** page. Move `Utakaze.exe` to a permanent folder first, because the shortcut points to wherever the file is.
+
 ## 2. Connect Spotify
 
 1. Open the **Spotify app** on your computer (not on your phone).
@@ -123,5 +125,5 @@ Some games use exclusive full screen, so no other window can appear on top. In t
 ## Remove Utakaze
 
 1. Press **Quit** in the Utakaze window.
-2. Delete `Utakaze.exe`.
+2. Delete `Utakaze.exe` and its desktop shortcut, if you made one.
 3. To delete its settings too, press **Windows + R**, type `%APPDATA%`, press Enter, and delete the **Utakaze** folder.
