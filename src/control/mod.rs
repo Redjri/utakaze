@@ -300,6 +300,8 @@ impl Control {
                 panel.rule();
                 panel.folded("Animasi", Animation::ALL, settings.animation, Animation::label, |s, v| s.animation = v);
                 panel.slider("Durasi", settings.duration, (200.0, 2000.0, 50.0), " ms", |s, v| s.duration = v);
+                panel.slider("Kedalaman 3D", settings.depth, (0.0, 100.0, 1.0), "%", |s, v| s.depth = v);
+                panel.hint("Teks berputar pelan di ruang 3D, untuk semua animasi.");
                 panel.slider("Hentakan akhir", settings.punch, (0.0, 100.0, 1.0), "%", |s, v| s.punch = v);
                 panel.hint("Kata terakhir setiap baris membesar dan bergetar.");
                 panel.rule();

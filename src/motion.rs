@@ -47,11 +47,72 @@ pub struct Pose {
     pub glow: f32,
     /// Renggang antarhuruf: 0 = normal, 1 = dua kali lebih lebar.
     pub spread: f32,
+    pub solid: Solid,
+}
+
+/// Bagian 3D dari sebuah pose. Semua sudut dalam radian, jarak dalam em.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Solid {
+    /// Putaran kata pada sumbu tegak dan sumbu mendatar.
+    pub yaw: f32,
+    pub pitch: f32,
+    /// Jarak menjauh dari penonton.
+    pub away: f32,
+    /// Lengkungan kata seperti menempel di tabung: 0 = datar, 1 = setengah lingkaran.
+    pub curl: f32,
+    /// Letak sumbu putar di belakang kata, dibanding setengah lebar katanya.
+    pub pivot: f32,
+    /// Putaran huruf pada sumbunya sendiri.
+    pub flip: f32,
+}
+
+/// Hasil proyeksi satu huruf ke layar.
+#[derive(Clone, Copy, Debug)]
+pub struct Projected {
+    pub x: f32,
+    pub y: f32,
+    pub scale_x: f32,
+    pub scale_y: f32,
+    pub alpha: f32,
+}
+
+/// Jarak mata ke teks. Makin kecil, perspektifnya makin kuat.
+const EYE: f32 = 5.5;
+
+impl Solid {
+    /// `x` = letak huruf dari tengah kata, `half` = setengah lebar kata, dalam em.
+    pub fn project(&self, x: f32, half: f32) -> Projected {
+        if *self == Solid::default() {
+            return Projected { x, y: 0.0, scale_x: 1.0, scale_y: 1.0, alpha: 1.0 };
+        }
+        // Lengkungkan dulu, lalu putar pada sumbu tegaknya
+        let bend = self.curl * std::f32::consts::FRAC_PI_2 / half.max(0.2);
+        let (flat, back) = if bend.abs() > 0.001 { ((bend * x).sin() / bend, (1.0 - (bend * x).cos()) / bend) } else { (x, 0.0) };
+        let pivot = self.pivot * half;
+        let (sin, cos) = self.yaw.sin_cos();
+        let across = flat * cos - (back - pivot) * sin;
+        let deep = flat * sin + (back - pivot) * cos + pivot;
+        let facing = (bend * x + self.yaw + self.flip).cos();
+        // Putaran mendatar memakai sumbu sedikit di belakang teks, seperti sisi kubus
+        let (rise, lean) = (0.6 * self.pitch.sin(), 0.6 * (1.0 - self.pitch.cos()));
+        let distance = (EYE + deep + lean + self.away).max(EYE * 0.3);
+        let near = EYE / distance;
+        // Sisi belakang dan yang jauh meredup, jadi hurufnya tidak tampak terbalik
+        let seen = |value: f32| ease_in_out(((value + 0.05) / 0.4).clamp(0.0, 1.0));
+        let tall = self.pitch.cos();
+        Projected {
+            x: across * near,
+            y: rise * near,
+            scale_x: facing.abs().max(0.03) * near,
+            scale_y: tall.max(0.03) * near,
+            alpha: seen(facing) * seen(tall) * (0.35 + 0.75 * near).min(1.0),
+        }
+    }
 }
 
 impl Default for Pose {
     fn default() -> Self {
-        Pose { x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0, skew: 0.0, turn: 0.0, alpha: 1.0, blur: 0.0, ghost: 0.0, glow: 0.0, spread: 0.0 }
+        Pose { x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0, skew: 0.0, turn: 0.0, alpha: 1.0, blur: 0.0, ghost: 0.0, glow: 0.0, spread: 0.0, solid: Solid::default() }
     }
 }
 
@@ -62,12 +123,15 @@ pub const RANDOM: &[Animation] = &[
     Animation::Splash, Animation::Neon, Animation::Assemble, Animation::Pop,
     Animation::Domino, Animation::Fall, Animation::Swing,
     Animation::Tracking, Animation::Vortex, Animation::Roll, Animation::Breeze, Animation::Refract,
+    Animation::Tunnel, Animation::Card, Animation::Cube, Animation::Carousel, Animation::Helix,
+    Animation::Alternate, Animation::Rubber, Animation::Focus,
 ];
 
 /// Gaya yang bergerak per huruf, bukan per kata.
 pub fn moves_letters(style: Animation) -> bool {
     matches!(style, Animation::Typewriter | Animation::Wave | Animation::Splash | Animation::Assemble | Animation::Pop | Animation::Domino | Animation::Fall
-        | Animation::Tracking | Animation::Vortex | Animation::Roll | Animation::Breeze)
+        | Animation::Tracking | Animation::Vortex | Animation::Roll | Animation::Breeze
+        | Animation::Tunnel | Animation::Card | Animation::Carousel | Animation::Helix | Animation::Alternate)
 }
 
 /// Angka 0-1 yang selalu sama untuk huruf yang sama.
@@ -248,6 +312,68 @@ pub fn enter(style: Animation, time: f64, duration: f64, letter: usize) -> Pose 
             let bloom = progress(time, duration * 0.8) * (-(time - duration * 0.8).max(0.0) as f32 * 1.1).exp();
             pose.glow = 0.95 * bloom + 0.12;
         }
+        // Huruf melesat dari kejauhan, satu per satu
+        Animation::Tunnel => {
+            let late = time - letter as f64 * duration * 0.045;
+            let p = bezier(0.12, 0.8, 0.25, 1.0, progress(late, duration * 1.3));
+            pose.solid.away = 46.0 * (1.0 - p);
+            pose.solid.yaw = 0.9 * (1.0 - p);
+            pose.turn = 0.8 * (1.0 - p) * if letter % 2 == 0 { 1.0 } else { -1.0 };
+            pose.alpha = ease_in_out(progress(late, duration * 0.55));
+        }
+        // Berputar seperti kartu, sedikit kelebihan, lalu diam menghadap depan
+        Animation::Card => {
+            let p = bezier(0.25, 0.75, 0.3, 1.14, progress(time, duration * 1.35));
+            pose.solid.yaw = -1.85 * (1.0 - p);
+            pose.solid.away = 3.0 * (1.0 - p.min(1.0));
+            pose.alpha = ease_in_out(progress(time, duration * 0.35));
+        }
+        // Sisi kubus yang berguling naik ke depan
+        Animation::Cube => {
+            let p = bezier(0.3, 0.7, 0.25, 1.06, progress(time, duration * 1.1));
+            pose.solid.pitch = 1.65 * (1.0 - p);
+            pose.alpha = ease_in_out(progress(time, duration * 0.4));
+        }
+        // Kata melingkar mengelilingi tabung, berputar ke depan, lalu terbuka datar
+        Animation::Carousel => {
+            let p = bezier(0.2, 0.75, 0.2, 1.0, progress(time, duration * 1.6));
+            pose.solid.curl = 1.0 - ease_in_out(((p - 0.35) / 0.65).clamp(0.0, 1.0));
+            pose.solid.pivot = 1.0;
+            pose.solid.yaw = 2.5 * (1.0 - p);
+            pose.alpha = ease_in_out(progress(time, duration * 0.5));
+        }
+        // Huruf berputar pada sumbunya sambil naik turun seperti untaian DNA
+        Animation::Helix => {
+            let late = time - letter as f64 * duration * 0.03;
+            let p = bezier(0.2, 0.75, 0.2, 1.0, progress(late, duration * 1.3));
+            let phase = letter as f32 * 0.75 + (1.0 - p) * 5.5;
+            pose.y = 0.95 * phase.sin() * (1.0 - p);
+            pose.solid.away = (1.6 + 2.2 * phase.cos()) * (1.0 - p);
+            pose.solid.flip = 3.1 * (1.0 - p);
+            pose.alpha = ease_in_out(progress(late, duration * 0.4));
+        }
+        // Huruf datang bergantian dari atas dan bawah, seperti ritsleting
+        Animation::Alternate => {
+            let p = settle(progress(time - letter as f64 * duration * 0.03, duration * 1.1));
+            pose.y = if letter % 2 == 0 { -1.15 } else { 1.15 } * (1.0 - p);
+            pose.blur = 0.4 * (1.0 - fade);
+        }
+        // Kenyal seperti karet: melebar dan memendek bergantian sampai tenang
+        Animation::Rubber => {
+            let t = (time / duration) as f32;
+            let wobble = (-t * 3.2).exp() * (t * 12.0).cos();
+            let grow = 1.0 - (-t * 9.0).exp();
+            pose.scale_x = grow * (1.0 + 0.42 * wobble);
+            pose.scale_y = grow * (1.0 - 0.34 * wobble);
+            pose.alpha = (t * 6.0).min(1.0);
+        }
+        // Seperti kamera yang mencari fokus: hampir tajam, kabur sebentar, lalu tajam
+        Animation::Focus => {
+            let p = progress(time, duration * 1.1);
+            pose.blur = keyframes(p, &[(0.0, 1.0), (0.42, 0.08), (0.62, 0.42), (1.0, 0.0)], |_, x| x * x * (3.0 - 2.0 * x));
+            let grow = 1.0 + 0.16 * pose.blur;
+            (pose.scale_x, pose.scale_y) = (grow, grow);
+        }
         Animation::Spin => {
             let p = bezier(0.2, 0.9, 0.3, 1.12, progress(time, duration * 1.2));
             let grow = mix(0.45, 1.0, p);
@@ -273,15 +399,55 @@ pub fn enter(style: Animation, time: f64, duration: f64, letter: usize) -> Pose 
 }
 
 /// Fade out: memudar, sedikit naik, dan mengabur.
-pub fn leave(pose: &mut Pose, time: f64, duration: f64) {
+fn leave(pose: &mut Pose, time: f64, duration: f64) {
     let p = bezier(0.4, 0.0, 0.6, 1.0, progress(time, duration));
     pose.alpha *= 1.0 - p;
     pose.y -= 0.35 * p;
     pose.blur = (pose.blur + p).min(1.0);
 }
 
+/// Cara pergi yang cocok dengan cara datangnya.
+pub fn leaving(style: Animation) -> fn(&mut Pose, f64, f64) {
+    match style {
+        Animation::Splash => melt,
+        Animation::Tunnel | Animation::Helix => fly_past,
+        Animation::Card | Animation::Carousel => turn_away,
+        Animation::Cube => roll_over,
+        _ => leave,
+    }
+}
+
+/// Melesat ke arah penonton lalu hilang.
+fn fly_past(pose: &mut Pose, time: f64, duration: f64) {
+    let p = progress(time, duration);
+    pose.solid.away -= 3.6 * p * p;
+    pose.alpha *= 1.0 - ease_in_out(p);
+    pose.blur = (pose.blur + 0.6 * p).min(1.0);
+}
+
+fn turn_away(pose: &mut Pose, time: f64, duration: f64) {
+    let p = progress(time, duration);
+    pose.solid.yaw -= 1.5 * p * p * (3.0 - 2.0 * p);
+    pose.solid.away += 2.0 * p * p;
+    pose.alpha *= 1.0 - ease_in_out(p);
+}
+
+fn roll_over(pose: &mut Pose, time: f64, duration: f64) {
+    let p = progress(time, duration);
+    pose.solid.pitch -= 1.6 * p * p * (3.0 - 2.0 * p);
+    pose.alpha *= 1.0 - ease_in_out(p);
+}
+
+/// Putaran pelan terus-menerus di ruang 3D. `amount` 0-1, `phase` membedakan setiap kata.
+pub fn drift_in_space(solid: &mut Solid, amount: f32, time: f64, phase: f64) {
+    let wave = |speed: f64, shift: f64| (time * speed + phase * shift).sin() as f32;
+    solid.yaw += amount * (0.88 * wave(0.8, 0.55) + 0.12 * wave(1.7, 0.9));
+    solid.pitch += amount * 0.5 * wave(0.63, 0.4);
+    solid.away += amount * 0.9 * wave(0.51, 0.8);
+}
+
 /// Fade out untuk gaya Splash: meleleh ke bawah.
-pub fn melt(pose: &mut Pose, time: f64, duration: f64) {
+fn melt(pose: &mut Pose, time: f64, duration: f64) {
     let p = bezier(0.4, 0.0, 0.6, 1.0, progress(time, duration));
     pose.alpha *= 1.0 - p;
     pose.y += 0.5 * p;
@@ -323,3 +489,31 @@ pub fn enter_lead(duration: f64) -> f64 {
     (duration * 0.5).min(0.7)
 }
 pub const HIGHLIGHT_LEAD: f64 = 0.09;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_animation_ends_flat_and_never_jumps() {
+        for style in Animation::ALL.iter().copied().filter(|style| *style != Animation::Glitch) {
+            for letter in 0..6 {
+                let mut last: Option<(f32, f32, f32)> = None;
+                for frame in 0..=360 {
+                    let pose = enter(style, frame as f64 / 60.0, 0.9, letter);
+                    let seen = pose.solid.project(1.0, 1.5);
+                    let now = (seen.x + pose.x, seen.y + pose.y, (pose.alpha * seen.alpha).clamp(0.0, 1.0));
+                    assert!(now.0.is_finite() && now.1.is_finite() && now.2.is_finite());
+                    if let Some(before) = last.filter(|before| before.2.min(now.2) > 0.25) {
+                        let moved = (now.0 - before.0).hypot(now.1 - before.1);
+                        assert!(moved < 0.5, "{style:?} melompat {moved} em di gambar {frame}");
+                    }
+                    last = Some(now);
+                }
+                let end = enter(style, 30.0, 0.9, letter);
+                let seen = end.solid.project(1.0, 1.5);
+                assert!((seen.x - 1.0).abs() < 0.02 && seen.scale_x > 0.98 && seen.alpha > 0.98 && end.alpha > 0.85, "{style:?} tidak selesai datar");
+            }
+        }
+    }
+}

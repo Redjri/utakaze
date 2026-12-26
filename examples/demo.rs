@@ -9,6 +9,7 @@ fn main() {
     let mut out = std::io::stdout().lock();
     let shots = [
         (Mode::Scatter, Animation::Slide, Decor::Petals, 3, 17.0),
+        (Mode::Scatter, Animation::Tunnel, Decor::Fireflies, 2, 29.0),
         (Mode::Single, Animation::Splash, Decor::Splash, 1, 22.0),
         (Mode::Single, Animation::Refract, Decor::Prism, 0, 35.0),
     ];
@@ -16,7 +17,7 @@ fn main() {
         let theme = &THEMES[theme];
         let mut scene = Scene::new(theme.theme, width as u32, height as u32);
         let back = scene.at(0.6).data().to_vec();
-        let settings = Settings { mode, animation, decor, font_size: 22.0, spread: 85.0, intro: false, text_color: theme.text, highlight_color: theme.highlight, ..Default::default() };
+        let settings = Settings { mode, animation, decor, font_size: 22.0, depth: if animation == Animation::Tunnel { 80.0 } else { 0.0 }, spread: 85.0, intro: false, text_color: theme.text, highlight_color: theme.highlight, ..Default::default() };
         let touches = Default::default();
         let mut overlay = Overlay::default();
         overlay.set_song(Song { title: demo::TITLE.into(), artist: "Utakaze".into(), duration: demo::DURATION, lines: demo::lines() });

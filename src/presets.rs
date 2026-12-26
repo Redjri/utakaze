@@ -98,27 +98,31 @@ pub struct AnimationPreset {
     pub zoom: f32,
     pub shake: f32,
     pub punch: f32,
+    pub depth: f32,
     /// Elemen yang ikut dipasang. None berarti elemen pilihan Anda tidak diubah.
     pub decor: Option<Decor>,
 }
 
 #[rustfmt::skip]
 pub const ANIMATIONS: &[AnimationPreset] = &[
-    AnimationPreset { name: "Melayang", about: "Seimbang", animation: Animation::Slide, duration: 900.0, words: 3.0, spread: 65.0, hold: 3.0, beat: true, zoom: 50.0, shake: 35.0, punch: 60.0, decor: None },
-    AnimationPreset { name: "Tenang", about: "Lembut, tanpa beat", animation: Animation::Fade, duration: 1400.0, words: 4.0, spread: 50.0, hold: 4.0, beat: false, zoom: 0.0, shake: 0.0, punch: 0.0, decor: None },
-    AnimationPreset { name: "Mimpi", about: "Kabut panjang", animation: Animation::Mist, duration: 1400.0, words: 3.0, spread: 75.0, hold: 4.5, beat: true, zoom: 25.0, shake: 0.0, punch: 30.0, decor: None },
-    AnimationPreset { name: "Ombak", about: "Huruf mengalun", animation: Animation::Wave, duration: 1000.0, words: 3.0, spread: 65.0, hold: 3.5, beat: true, zoom: 30.0, shake: 0.0, punch: 40.0, decor: None },
-    AnimationPreset { name: "Mesin ketik", about: "Huruf demi huruf", animation: Animation::Typewriter, duration: 800.0, words: 4.0, spread: 50.0, hold: 3.0, beat: true, zoom: 20.0, shake: 0.0, punch: 50.0, decor: None },
-    AnimationPreset { name: "Lirik edit", about: "Hentakan di akhir baris", animation: Animation::Slam, duration: 600.0, words: 2.0, spread: 60.0, hold: 1.5, beat: true, zoom: 70.0, shake: 45.0, punch: 100.0, decor: None },
-    AnimationPreset { name: "Splash", about: "Teks kental menetes", animation: Animation::Splash, duration: 900.0, words: 2.0, spread: 65.0, hold: 3.0, beat: true, zoom: 35.0, shake: 10.0, punch: 40.0, decor: None },
-    AnimationPreset { name: "Lampu neon", about: "Berkedip lalu menyala", animation: Animation::Neon, duration: 900.0, words: 3.0, spread: 60.0, hold: 3.0, beat: true, zoom: 30.0, shake: 0.0, punch: 50.0, decor: None },
-    AnimationPreset { name: "Puzzle", about: "Huruf terbang lalu menyatu", animation: Animation::Assemble, duration: 900.0, words: 3.0, spread: 70.0, hold: 2.5, beat: true, zoom: 50.0, shake: 15.0, punch: 70.0, decor: None },
-    AnimationPreset { name: "Music edit", about: "Acak, beat kuat", animation: Animation::Random, duration: 650.0, words: 2.0, spread: 80.0, hold: 2.0, beat: true, zoom: 80.0, shake: 60.0, punch: 90.0, decor: None },
-    AnimationPreset { name: "Prisma", about: "Cahaya terurai, mekar di beat", animation: Animation::Refract, duration: 1100.0, words: 3.0, spread: 60.0, hold: 3.0, beat: true, zoom: 65.0, shake: 0.0, punch: 75.0, decor: Some(Decor::Prism) },
-    AnimationPreset { name: "Hembusan", about: "Terbawa angin", animation: Animation::Breeze, duration: 1100.0, words: 3.0, spread: 70.0, hold: 3.5, beat: true, zoom: 25.0, shake: 0.0, punch: 25.0, decor: None },
-    AnimationPreset { name: "Judul film", about: "Huruf merapat perlahan", animation: Animation::Tracking, duration: 1200.0, words: 4.0, spread: 50.0, hold: 3.0, beat: true, zoom: 30.0, shake: 0.0, punch: 30.0, decor: None },
-    AnimationPreset { name: "Hype", about: "Memantul keras", animation: Animation::Bounce, duration: 500.0, words: 2.0, spread: 90.0, hold: 1.5, beat: true, zoom: 100.0, shake: 85.0, punch: 100.0, decor: None },
-    AnimationPreset { name: "Error 404", about: "Gerak patah-patah", animation: Animation::Glitch, duration: 600.0, words: 2.0, spread: 75.0, hold: 2.0, beat: true, zoom: 60.0, shake: 70.0, punch: 80.0, decor: None },
+    AnimationPreset { name: "Melayang", about: "Seimbang", animation: Animation::Slide, duration: 900.0, words: 3.0, spread: 65.0, hold: 3.0, beat: true, zoom: 50.0, shake: 35.0, punch: 60.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Tenang", about: "Lembut, tanpa beat", animation: Animation::Fade, duration: 1400.0, words: 4.0, spread: 50.0, hold: 4.0, beat: false, zoom: 0.0, shake: 0.0, punch: 0.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Mimpi", about: "Kabut panjang", animation: Animation::Mist, duration: 1400.0, words: 3.0, spread: 75.0, hold: 4.5, beat: true, zoom: 25.0, shake: 0.0, punch: 30.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Ombak", about: "Huruf mengalun", animation: Animation::Wave, duration: 1000.0, words: 3.0, spread: 65.0, hold: 3.5, beat: true, zoom: 30.0, shake: 0.0, punch: 40.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Mesin ketik", about: "Huruf demi huruf", animation: Animation::Typewriter, duration: 800.0, words: 4.0, spread: 50.0, hold: 3.0, beat: true, zoom: 20.0, shake: 0.0, punch: 50.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Lirik edit", about: "Hentakan di akhir baris", animation: Animation::Slam, duration: 600.0, words: 2.0, spread: 60.0, hold: 1.5, beat: true, zoom: 70.0, shake: 45.0, punch: 100.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Splash", about: "Teks kental menetes", animation: Animation::Splash, duration: 900.0, words: 2.0, spread: 65.0, hold: 3.0, beat: true, zoom: 35.0, shake: 10.0, punch: 40.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Lampu neon", about: "Berkedip lalu menyala", animation: Animation::Neon, duration: 900.0, words: 3.0, spread: 60.0, hold: 3.0, beat: true, zoom: 30.0, shake: 0.0, punch: 50.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Puzzle", about: "Huruf terbang lalu menyatu", animation: Animation::Assemble, duration: 900.0, words: 3.0, spread: 70.0, hold: 2.5, beat: true, zoom: 50.0, shake: 15.0, punch: 70.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Music edit", about: "Acak, beat kuat", animation: Animation::Random, duration: 650.0, words: 2.0, spread: 80.0, hold: 2.0, beat: true, zoom: 80.0, shake: 60.0, punch: 90.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Prisma", about: "Cahaya terurai, mekar di beat", animation: Animation::Refract, duration: 1100.0, words: 3.0, spread: 60.0, hold: 3.0, beat: true, zoom: 65.0, shake: 0.0, punch: 75.0, depth: 0.0, decor: Some(Decor::Prism) },
+    AnimationPreset { name: "Hembusan", about: "Terbawa angin", animation: Animation::Breeze, duration: 1100.0, words: 3.0, spread: 70.0, hold: 3.5, beat: true, zoom: 25.0, shake: 0.0, punch: 25.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Judul film", about: "Huruf merapat perlahan", animation: Animation::Tracking, duration: 1200.0, words: 4.0, spread: 50.0, hold: 3.0, beat: true, zoom: 30.0, shake: 0.0, punch: 30.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Ruang 3D", about: "Melesat dari kejauhan", animation: Animation::Tunnel, duration: 1000.0, words: 3.0, spread: 75.0, hold: 3.0, beat: true, zoom: 60.0, shake: 10.0, punch: 60.0, depth: 70.0, decor: None },
+    AnimationPreset { name: "Panggung 3D", about: "Berputar seperti korsel", animation: Animation::Carousel, duration: 1100.0, words: 3.0, spread: 60.0, hold: 3.5, beat: true, zoom: 40.0, shake: 0.0, punch: 50.0, depth: 45.0, decor: None },
+    AnimationPreset { name: "Karet", about: "Kenyal dan lucu", animation: Animation::Rubber, duration: 900.0, words: 2.0, spread: 70.0, hold: 2.5, beat: true, zoom: 50.0, shake: 20.0, punch: 70.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Hype", about: "Memantul keras", animation: Animation::Bounce, duration: 500.0, words: 2.0, spread: 90.0, hold: 1.5, beat: true, zoom: 100.0, shake: 85.0, punch: 100.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Error 404", about: "Gerak patah-patah", animation: Animation::Glitch, duration: 600.0, words: 2.0, spread: 75.0, hold: 2.0, beat: true, zoom: 60.0, shake: 70.0, punch: 80.0, depth: 0.0, decor: None },
 ];
 
 impl AnimationPreset {
@@ -132,6 +136,7 @@ impl AnimationPreset {
         s.zoom = self.zoom;
         s.shake = self.shake;
         s.punch = self.punch;
+        s.depth = self.depth;
         s.decor = self.decor.unwrap_or(s.decor);
     }
 

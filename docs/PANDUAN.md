@@ -1,6 +1,6 @@
 # Panduan Utakaze untuk pemula
 
-[English](GUIDE.md) | [Kembali ke halaman utama](../README.md)
+[English](GUIDE.md) | [Kembali ke halaman utama](../README.id.md)
 
 Panduan ini untuk Anda yang baru pertama kali memakai Utakaze. Ikuti dari atas ke bawah. Biasanya selesai dalam beberapa menit.
 
@@ -48,6 +48,7 @@ Semua perubahan langsung terlihat, jadi tidak ada yang bisa rusak. Coba saja. Un
 | Memperbesar huruf | Teks | Ukuran |
 | Mengganti font | Teks | Font, tekan **Ganti** |
 | Mengubah gerakan | Gerak | Preset gerak, tekan **Ganti** |
+| Membuat teks berputar 3D | Gerak | Kedalaman 3D, geser ke kanan |
 | Mengganti bahasa | Panduan | Bahasa |
 
 **Lima mode lirik:**
@@ -68,6 +69,7 @@ Semua perubahan langsung terlihat, jadi tidak ada yang bisa rusak. Coba saja. Un
 | Video edit | Per kata | Lirik edit | Kota |
 | Berair | Per kata | Splash | Air |
 | Bercahaya | Menyebar | Prisma | Prisma |
+| Tiga dimensi | Menyebar | Ruang 3D | Galaksi |
 
 ## 5. Memindahkan lirik
 

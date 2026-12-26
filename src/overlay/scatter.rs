@@ -210,7 +210,7 @@ impl Chunk {
             let pose = |letter: usize| {
                 let mut pose = motion::enter(self.style, frame.now - shown, duration, letter);
                 if let Some(start) = self.leaving {
-                    let go = if self.style == Animation::Splash { motion::melt } else { motion::leave };
+                    let go = motion::leaving(self.style);
                     go(&mut pose, frame.now - start - i as f64 * leave * 0.08, leave * 0.75);
                 }
                 pose

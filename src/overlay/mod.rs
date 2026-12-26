@@ -163,7 +163,7 @@ pub(crate) struct WordView {
 impl WordView {
     fn new(fonts: &mut Fonts, text: &str, time: f64, style: Animation, settings: &Settings, size: f32) -> WordView {
         let text = text.trim();
-        let pieces = if motion::moves_letters(style) { split_letters(text) } else { vec![text] };
+        let pieces = if motion::moves_letters(style) || settings.depth > 0.0 { split_letters(text) } else { vec![text] };
         let mut width = 0.0;
         let parts: Vec<(Sprite, f32)> = pieces
             .into_iter()
@@ -235,16 +235,23 @@ impl WordView {
         let mut echoes = Vec::new();
         let mut words = Vec::with_capacity(self.parts.len());
         for (i, (sprite, center)) in self.parts.iter().enumerate() {
-            let pose = pose(i);
+            let mut pose = pose(i);
+            // Tetesan menempel di huruf yang datar, jadi Splash tidak ikut berputar
+            if settings.depth > 0.0 && self.liquid.is_none() {
+                motion::drift_in_space(&mut pose.solid, settings.depth / 100.0, frame.now, self.time);
+                // Mundur sedikit, supaya ujung kata yang mendekat tidak menabrak kata sebelahnya
+                pose.solid.away += settings.depth / 100.0 * (0.9 + 0.3 * self.width / 2.0 / size);
+            }
+            let seen = pose.solid.project((center - self.width / 2.0) / size * (1.0 + pose.spread), self.width / 2.0 / size);
             let draw = |grow: f32| {
-                let spot = place((center - self.width / 2.0) * grow * (1.0 + pose.spread) + shift + pose.x * size, pose.y * size);
+                let spot = place(seen.x * size * grow + shift + pose.x * size, (pose.y + seen.y) * size);
                 Draw {
                     sprite,
-                    place: Affine::new(spot.x, spot.y, spot.angle + pose.turn + turn, pose.skew, spot.scale_x * pose.scale_x * grow, spot.scale_y * pose.scale_y * grow),
+                    place: Affine::new(spot.x, spot.y, spot.angle + pose.turn + turn, pose.skew, spot.scale_x * pose.scale_x * seen.scale_x * grow, spot.scale_y * pose.scale_y * seen.scale_y * grow),
                     center: (sprite.origin.0 + sprite.advance / 2.0, sprite.origin.1 - size * MIDDLE),
                     color,
                     glow: Some((settings.highlight_color, (self.heat * 0.55 + flash * 0.4 + pose.glow * 0.7).min(1.0))),
-                    alpha: pose.alpha * alpha,
+                    alpha: pose.alpha * seen.alpha * alpha,
                     blur: pose.blur,
                     ghost: if pose.ghost == 0.0 && flash > 0.05 { flash * 0.05 * size } else { pose.ghost * size },
                 }
@@ -380,6 +387,7 @@ impl Overlay {
         for value in [&mut appearance.timing, &mut appearance.punch, &mut appearance.decor_amount, &mut appearance.decor_size, &mut appearance.zoom, &mut appearance.shake, &mut appearance.opacity, &mut appearance.offset_x, &mut appearance.offset_y] {
             *value = 0.0;
         }
+        appearance.depth = appearance.depth.signum(); // Hanya pecahan hurufnya yang berpengaruh
         appearance.decor = Decor::Off;
         appearance.performance = Performance::Balanced;
         (appearance.beat, appearance.intro, appearance.always_on_top) = (true, true, true);

@@ -25,7 +25,7 @@ options!(Decor { Theme = "theme", "Ikut tema"; Petals = "petals", "Kelopak"; Fir
 options!(Weight { Normal = "400", "Normal"; Medium = "600", "Sedang"; Bold = "800", "Tebal"; });
 options!(Place { Start = "start", "Atas"; Center = "center", "Tengah"; End = "end", "Bawah"; });
 options!(Align { Left = "left", "Kiri"; Center = "center", "Tengah"; Right = "right", "Kanan"; });
-options!(Animation { Slide = "slide", "Geser masuk"; Fade = "fade", "Pudar"; Mist = "mist", "Kabut"; Bounce = "bounce", "Pantul"; Flip = "flip", "Balik 3D"; Glitch = "glitch", "Glitch"; Typewriter = "typewriter", "Ketik"; Wave = "wave", "Gelombang"; Slam = "slam", "Hentak"; Spin = "spin", "Berputar"; Stretch = "stretch", "Tarik"; Splash = "splash", "Splash"; Neon = "neon", "Neon"; Assemble = "assemble", "Rakit"; Pop = "pop", "Letup"; Domino = "domino", "Domino"; Fall = "fall", "Jatuh"; Swing = "swing", "Ayun"; Tracking = "tracking", "Merapat"; Vortex = "vortex", "Pusaran"; Roll = "roll", "Gulung"; Breeze = "breeze", "Angin"; Refract = "refract", "Bias cahaya"; Random = "random", "Acak"; });
+options!(Animation { Slide = "slide", "Geser masuk"; Fade = "fade", "Pudar"; Mist = "mist", "Kabut"; Bounce = "bounce", "Pantul"; Flip = "flip", "Balik 3D"; Glitch = "glitch", "Glitch"; Typewriter = "typewriter", "Ketik"; Wave = "wave", "Gelombang"; Slam = "slam", "Hentak"; Spin = "spin", "Berputar"; Stretch = "stretch", "Tarik"; Splash = "splash", "Splash"; Neon = "neon", "Neon"; Assemble = "assemble", "Rakit"; Pop = "pop", "Letup"; Domino = "domino", "Domino"; Fall = "fall", "Jatuh"; Swing = "swing", "Ayun"; Tracking = "tracking", "Merapat"; Vortex = "vortex", "Pusaran"; Roll = "roll", "Gulung"; Breeze = "breeze", "Angin"; Refract = "refract", "Bias cahaya"; Tunnel = "tunnel", "Terowongan 3D"; Card = "card", "Kartu 3D"; Cube = "cube", "Kubus 3D"; Carousel = "carousel", "Korsel 3D"; Helix = "helix", "Heliks 3D"; Alternate = "alternate", "Selang-seling"; Rubber = "rubber", "Kenyal"; Focus = "focus", "Fokus"; Random = "random", "Acak"; });
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -86,6 +86,8 @@ pub struct Settings {
     pub shake: f32,
     /// Hentakan di kata terakhir setiap baris (0 = mati).
     pub punch: f32,
+    /// Seberapa jauh teks berputar pelan di ruang 3D (0 = datar).
+    pub depth: f32,
     pub performance: Performance,
     pub decor: Decor,
     pub decor_amount: f32,
@@ -126,6 +128,7 @@ impl Default for Settings {
             zoom: 50.0,
             shake: 35.0,
             punch: 60.0,
+            depth: 0.0,
             performance: Performance::Balanced,
             decor: Decor::Theme,
             decor_amount: 12.0,
@@ -151,6 +154,7 @@ impl Settings {
             (&mut self.zoom, 0.0, 100.0),
             (&mut self.shake, 0.0, 100.0),
             (&mut self.punch, 0.0, 100.0),
+            (&mut self.depth, 0.0, 100.0),
             (&mut self.decor_amount, 3.0, 30.0),
             (&mut self.decor_size, 50.0, 250.0),
             (&mut self.offset_x, -10000.0, 10000.0),

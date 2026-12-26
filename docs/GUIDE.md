@@ -1,6 +1,6 @@
 # Utakaze guide for beginners
 
-[Bahasa Indonesia](PANDUAN.md) | [Back to the main page](../README.en.md)
+[Bahasa Indonesia](PANDUAN.md) | [Back to the main page](../README.md)
 
 This guide is for first-time users. Follow it from top to bottom. It usually takes a few minutes.
 
@@ -48,6 +48,7 @@ Every change shows right away and nothing can break, so just try things. To star
 | Make the letters bigger | Text | Size |
 | Change the font | Text | Font, press **Change** |
 | Change the motion | Motion | Motion preset, press **Change** |
+| Make the text turn in 3D | Motion | 3D depth, drag to the right |
 | Change the language | Guide | Language |
 
 **The five lyric modes:**
@@ -68,6 +69,7 @@ Every change shows right away and nothing can break, so just try things. To star
 | Edit video | Word by word | Lyric edit | City |
 | Watery | Word by word | Splash | Water |
 | Glowing | Scattered | Prism | Prism |
+| Three-dimensional | Scattered | 3D space | Galaxy |
 
 ## 5. Move the lyrics
 

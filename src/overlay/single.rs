@@ -128,7 +128,7 @@ impl Single {
                     (pose.x, pose.y) = (0.0, -pose.y);
                 }
                 if let Some((start, length)) = shown.leaving {
-                    let leave = if shown.style == Animation::Splash { motion::melt } else { motion::leave };
+                    let leave = motion::leaving(shown.style);
                     leave(&mut pose, frame.now - start, length);
                 }
                 pose

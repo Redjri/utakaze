@@ -2,60 +2,61 @@
 
 # Utakaze
 
-[English](README.en.md)
+[Bahasa Indonesia](README.id.md)
 
-Lirik lagu yang tampil langsung di layar komputer Anda, mengikuti nyanyiannya kata demi kata. Bekerja dengan Spotify dan YouTube Music di Windows 10 dan 11.
+Song lyrics right on your computer screen, following the singing word by word. Works with Spotify and YouTube Music on Windows 10 and 11.
 
-![Contoh lirik Utakaze dengan tiga gaya berbeda](docs/images/demo.gif)
+![Utakaze lyrics in three different styles](docs/images/demo.gif)
 
-## Mulai dalam 3 langkah
+## Start in 3 steps
 
-1. **Unduh** `Utakaze.exe` dari halaman [Releases](../../releases/latest).
-2. **Klik dua kali** file itu. Tidak perlu diinstal.
-3. **Putar lagu** di Spotify atau YouTube Music. Liriknya muncul di layar.
+1. **Download** `Utakaze.exe` from the [Releases](../../releases/latest) page.
+2. **Double-click** the file. There is nothing to install.
+3. **Play a song** on Spotify or YouTube Music. The lyrics appear on your screen.
 
-Saat pertama dibuka, ada tutorial singkat yang memandu Anda.
+A short tutorial guides you the first time you open it.
 
-> **Muncul "Windows protected your PC"?** Itu karena file ini belum punya tanda tangan digital. Kalau Anda mengunduhnya dari halaman Releases ini, pilih **More info**, lalu **Run anyway**.
+> **Seeing "Windows protected your PC"?** That's because the file isn't digitally signed yet. If you downloaded it from this Releases page, choose **More info**, then **Run anyway**.
 
-Belum pernah memakai aplikasi seperti ini? Baca **[Panduan lengkap untuk pemula](docs/PANDUAN.md)**. Semuanya dijelaskan langkah demi langkah.
+Never used an app like this? Read the **[step-by-step guide for beginners](docs/GUIDE.md)**.
 
-## Yang bisa dilakukan
+## What it can do
 
-- **5 mode lirik:** menyebar di layar, satu baris, gaya film, panel kecil, atau satu kata di tengah
-- **Puluhan animasi** dan preset warna, dengan zoom dan getaran mengikuti beat
-- **Elemen bergerak:** kelopak, kupu-kupu, lampion, tetesan air, dan lainnya
-- **Font sendiri** dari file `.ttf` atau `.otf`
-- **Bahasa** Indonesia dan Inggris
-- **Ringan:** satu file kecil, tanpa instalasi
+- **5 lyric modes:** scattered around the screen, one line, film style, a small panel, or one word in the middle
+- **Dozens of animations** and color presets, with zoom and shake that follow the beat
+- **3D motion:** text turns, flies in and floats with real perspective
+- **Moving elements:** petals, butterflies, lanterns, water drops and more
+- **Your own fonts** from `.ttf` or `.otf` files
+- **Languages:** Indonesian and English
+- **Lightweight:** one small file, no installation
 
-![Halaman Tampilan di jendela Utakaze](docs/images/tampilan-id.png)
+![The Look page in the Utakaze window](docs/images/look-en.png)
 
-## Tombol cepat
+## Shortcuts
 
-| Tombol | Fungsi |
+| Keys | What they do |
 |---|---|
-| Ctrl + Alt + L | Sembunyikan atau tampilkan lirik |
-| Ctrl + Alt + M | Pindahkan letak lirik, lalu Esc untuk selesai (tidak berlaku di mode Menyebar) |
-| Ctrl + Alt + titik | Lirik terlambat: percepat 0,1 detik |
-| Ctrl + Alt + koma | Lirik terlalu cepat: perlambat 0,1 detik |
+| Ctrl + Alt + L | Hide or show the lyrics |
+| Ctrl + Alt + M | Move the lyrics, then Esc when done (not in Scattered mode) |
+| Ctrl + Alt + period | Lyrics are late: bring them forward by 0.1 s |
+| Ctrl + Alt + comma | Lyrics are early: push them back by 0.1 s |
 
-## Privasi
+## Privacy
 
-- Tidak perlu akun dan tidak perlu login.
-- Judul, artis, album, dan panjang lagu dikirim ke [LRCLIB](https://lrclib.net) untuk mencari lirik.
-- Suara komputer hanya dianalisis saat itu juga untuk mencari beat. Tidak direkam dan tidak dikirim.
-- Pengaturan dan lirik yang tersimpan ada di `%APPDATA%\Utakaze` di komputer Anda.
+- No account and no sign-in.
+- The title, artist, album and length of the song are sent to [LRCLIB](https://lrclib.net) to find lyrics.
+- Your computer's sound is only analysed live to find the beat. It is never recorded or sent.
+- Settings and saved lyrics stay in `%APPDATA%\Utakaze` on your computer.
 
-## Untuk pengembang
+## For developers
 
 <details>
-<summary>Membangun dari kode dan isi folder</summary>
+<summary>Building from source and folder layout</summary>
 
-1. Pasang Rust dari https://rustup.rs. Ikuti sarannya untuk memasang Visual Studio Build Tools (pilih "Desktop development with C++").
-2. Jalankan `cargo run --release` di folder ini. Hasilnya ada di `target\release\utakaze.exe`.
+1. Install Rust from https://rustup.rs. Follow its advice to install the Visual Studio Build Tools (choose "Desktop development with C++").
+2. Run `cargo run --release` in this folder. The result is `target\release\utakaze.exe`.
 
-Semua kode di luar `src/win/` tidak bergantung pada Windows, jadi bisa diuji tanpa membuka jendela:
+Everything outside `src/win/` is independent of Windows, so it can be tested without opening a window:
 
 ```
 cargo test --release
@@ -63,39 +64,31 @@ cargo run --release --example preview
 cargo run --release --example control
 ```
 
-Untuk menambah preset warna, tambahkan satu baris di `COLORS` pada `src/presets.rs`, misalnya `color("Nama", 0xffffff, 0xff0088),`. Angka pertama warna teks, angka kedua warna sorotan. Terjemahan Inggrisnya ada di `src/language.rs`.
+The last two commands draw sample images into the `preview` folder.
 
-### Isi folder
+To add a color preset, add a line to `COLORS` in `src/presets.rs`, such as `color("Name", 0xffffff, 0xff0088),`. The first number is the text color, the second is the highlight color. Texts are written in Indonesian in the code, with their English versions in `src/language.rs`.
 
-| Lokasi | Tugas |
+| Location | What it does |
 |---|---|
-| `src/main.rs` | Titik awal, hanya beberapa baris |
-| `src/settings.rs` | Daftar pengaturan, batas nilainya, dan penyimpanannya |
-| `src/language.rs` | Terjemahan Indonesia dan Inggris |
-| `src/presets.rs` | Tema, preset warna, dan preset animasi |
-| `src/lyrics/` | Mencari, mencocokkan, dan membaca lirik dari LRCLIB |
-| `src/music/` | Membaca Spotify dan browser, menghitung posisi lagu, mendeteksi beat |
-| `src/motion.rs` | Bentuk gerakan setiap gaya animasi |
-| `src/text.rs`, `src/canvas.rs` | Mengubah teks menjadi gambar dan menggabungkannya |
-| `src/overlay/` | Mode Menyebar, mode Per kata, mode baris, tetesan gaya Splash, elemen bergerak (termasuk tetesan air), dan intro lagu |
-| `src/art.rs`, `assets/scenes/` | Gambar setiap tema |
-| `src/control/` | Tampilan jendela kontrol |
-| `src/win/` | Semua yang berhubungan langsung dengan Windows |
+| `src/main.rs` | Entry point, only a few lines |
+| `src/settings.rs` | All settings, their limits and how they are saved |
+| `src/language.rs` | Indonesian and English texts |
+| `src/presets.rs` | Themes, color presets and motion presets |
+| `src/lyrics/` | Finds, matches and reads lyrics from LRCLIB |
+| `src/music/` | Reads Spotify and browsers, works out the song position, detects beats |
+| `src/motion.rs` | The shape of every animation, including the 3D projection |
+| `src/text.rs`, `src/canvas.rs` | Turns text into images and combines them |
+| `src/overlay/` | Lyric modes, moving elements and the song intro |
+| `src/art.rs`, `assets/scenes/` | The picture of each theme |
+| `src/control/` | The settings window |
+| `src/win/` | Everything that talks to Windows directly |
 
-Semua di luar `src/win/` tidak bergantung pada Windows, jadi bisa diuji tanpa membuka jendela:
-
-```powershell
-cargo test
-cargo run --release --example preview
-cargo run --release --example control
-```
-
-Dua perintah terakhir menggambar contoh tampilan ke folder `preview`.
+Code comments are in Indonesian.
 
 </details>
 
-## Sumber dan lisensi pihak lain
+## Credits
 
-- Lirik berasal dari [LRCLIB](https://lrclib.net), yang diisi oleh komunitasnya.
-- Font bawaan memakai lisensi terbuka. Teks lisensinya ada di `assets/fonts`.
-- Utakaze tidak berafiliasi dengan Spotify, YouTube, atau LRCLIB.
+- Lyrics come from [LRCLIB](https://lrclib.net), a community-run library.
+- The built-in fonts are openly licensed. Their licences are in `assets/fonts`.
+- Utakaze is not affiliated with Spotify, YouTube or LRCLIB.
