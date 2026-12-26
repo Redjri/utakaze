@@ -1,0 +1,633 @@
+//! Thread overlay: mengikuti lagu, meminta lirik, dan menggambar lirik di layar.
+//! Terpisah dari jendela kontrol, jadi lirik tetap mulus saat jendela itu digeser.
+use super::{http, layers::{Layer, Layers}, ui, unix_ms, Mailbox, Window};
+use crate::{
+    canvas::{Affine, Canvas, Draw},
+    control::{Command, Player, View},
+    language::t,
+    lyrics::{matching::from_browser, service::LyricsService, Lyrics, Status, Track},
+    music::{self, demo, demo::DemoPlayer, loopback, position::PositionEstimator, Session},
+    overlay::{Frame, Overlay, Song},
+    settings::{Color, Decor, Font, Mode, Performance, Settings, Source, Weight},
+    text::{Fonts, MIDDLE},
+};
+use std::{
+    cell::RefCell,
+    path::PathBuf,
+    sync::{atomic::{AtomicBool, Ordering}, mpsc::Receiver, Arc, Mutex},
+    time::Instant,
+};
+use windows::Win32::{
+    Foundation::*,
+    Graphics::Dwm::{DwmGetCompositionTimingInfo, DWM_TIMING_INFO},
+    Graphics::Gdi::{GetDC, GetDeviceCaps, ReleaseDC, VREFRESH},
+    System::{LibraryLoader::GetModuleHandleW, Performance::{QueryPerformanceCounter, QueryPerformanceFrequency}, Threading::*},
+    UI::{Shell::{SHQueryUserNotificationState, QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN}, HiDpi::GetDpiForSystem, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+};
+
+pub enum Message {
+    Settings(Box<Settings>),
+    Command(Command),
+    Sessions(Vec<Session>),
+    Lyrics(String, Result<Lyrics, String>),
+    Heard(loopback::Heard),
+    Quit,
+}
+
+/// Keadaan yang dibaca jendela kontrol.
+#[derive(Default)]
+pub struct Shared {
+    pub view: View,
+    /// Pergeseran lirik yang baru saja diubah lewat mouse.
+    pub moved: Option<(f32, f32)>,
+}
+
+const SLEEP_AFTER: f64 = 4.0;
+const FADE_OUT: f32 = 0.9;
+const FADE_IN: f32 = 0.45;
+const RETRY_LYRICS: f64 = 20.0;
+
+enum EditEvent {
+    Press,
+    Drag,
+    Release,
+    Done,
+}
+
+thread_local! {
+    static EDIT_EVENTS: RefCell<Vec<EditEvent>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Hanya mencatat kejadian. Semuanya diolah nanti di putaran utama.
+unsafe extern "system" fn window_procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let event = match message {
+        WM_LBUTTONDOWN => {
+            SetCapture(window);
+            Some(EditEvent::Press)
+        }
+        WM_MOUSEMOVE => Some(EditEvent::Drag),
+        WM_LBUTTONUP => {
+            let _ = ReleaseCapture();
+            Some(EditEvent::Release)
+        }
+        WM_KEYDOWN if w.0 == VK_ESCAPE.0 as usize || w.0 == VK_RETURN.0 as usize => Some(EditEvent::Done),
+        _ => None,
+    };
+    match event {
+        Some(event) => {
+            EDIT_EVENTS.with_borrow_mut(|events| events.push(event));
+            LRESULT(0)
+        }
+        None => DefWindowProcW(window, message, w, l),
+    }
+}
+
+struct Lookup {
+    since: f64,
+    changed_at: f64,
+}
+
+/// Panjang lagu yang berubah sebanyak ini berarti pencarian tadi memakai data lama.
+const DURATION_CHANGED: f64 = 1.5;
+
+pub struct Core {
+    mailbox: Mailbox,
+    shared: Arc<Mutex<Shared>>,
+    ui: Window,
+    cache: PathBuf,
+    clock: Instant,
+    settings: Settings,
+    sessions: Vec<Session>,
+    session: Option<Session>,
+    estimator: PositionEstimator,
+    demo: DemoPlayer,
+    source: Option<Source>,
+    track_key: String,
+    lookup: Option<Lookup>,
+    /// Panjang lagu yang dipakai saat mencari lirik.
+    searched: f64,
+    retry_at: Option<f64>,
+    view: View,
+    overlay: Overlay,
+    layers: Layers,
+    touches: RefCell<Vec<crate::overlay::Touch>>,
+    editor: Option<Layer>,
+    drag: Option<(POINT, (f32, f32))>,
+    awake: bool,
+    idle_since: Option<f64>,
+    /// Seberapa terlihat seluruh lirik (0-1), selalu berubah perlahan.
+    shown: f32,
+    shown_at: f64,
+    listening: Option<Arc<AtomicBool>>,
+    area: RECT,
+    scale: f32,
+    refresh_time: f64,
+    period: f64,
+    /// Pengaturan yang dipakai menggambar. Bisa lebih ringan dari pilihan pengguna.
+    drawn: Settings,
+    fullscreen: bool,
+    /// Rata-rata waktu kerja per gambar, dan apakah kecepatannya sedang diturunkan.
+    load: f64,
+    eased: bool,
+    eased_at: f64,
+    frames: u64,
+    measured: f64,
+}
+
+pub fn spawn(receiver: Receiver<Message>, mailbox: Mailbox, shared: Arc<Mutex<Shared>>, ui: Window, settings: Settings, cache: PathBuf) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut core = Core {
+            mailbox, shared, ui, cache,
+            drawn: settings.clone(),
+            settings,
+            clock: Instant::now(),
+            sessions: Vec::new(),
+            session: None,
+            estimator: PositionEstimator::default(),
+            demo: DemoPlayer::default(),
+            source: None,
+            track_key: String::new(),
+            lookup: None,
+            searched: 0.0,
+            retry_at: None,
+            view: View::default(),
+            overlay: Overlay::default(),
+            layers: Layers::default(),
+            touches: RefCell::default(),
+            editor: None,
+            drag: None,
+            awake: false,
+            idle_since: None,
+            shown: 0.0,
+            shown_at: 0.0,
+            listening: None,
+            area: RECT::default(),
+            scale: 1.0,
+            refresh_time: 1.0 / 60.0,
+            period: 1.0 / 60.0,
+            fullscreen: false,
+            load: 0.0,
+            eased: false,
+            eased_at: 0.0,
+            frames: 0,
+            measured: f64::MIN,
+        };
+        core.run(receiver);
+    })
+}
+
+impl Core {
+    fn now(&self) -> f64 {
+        self.clock.elapsed().as_secs_f64()
+    }
+
+    fn run(&mut self, receiver: Receiver<Message>) {
+        unsafe {
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(window_procedure),
+                hInstance: GetModuleHandleW(None).unwrap_or_default().into(),
+                lpszClassName: super::layers::CLASS,
+                hCursor: LoadCursorW(None, IDC_SIZEALL).unwrap_or_default(),
+                ..Default::default()
+            };
+            RegisterClassW(&class);
+        }
+        // Timer biasa Windows hanya teliti 15 ms. Yang ini cukup teliti untuk animasi halus.
+        let timer = unsafe {
+            CreateWaitableTimerExW(None, None, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0)
+                .or_else(|_| CreateWaitableTimerExW(None, None, 0, TIMER_ALL_ACCESS.0))
+        }.expect("timer Windows");
+        let handles = [self.mailbox.event(), timer];
+
+        self.measure_screen();
+        self.refresh();
+        let mut last = self.now();
+        let mut next_frame = 0.0;
+        loop {
+            unsafe {
+                let mut message = MSG::default();
+                while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&message);
+                }
+            }
+            while let Ok(message) = receiver.try_recv() {
+                if matches!(message, Message::Quit) {
+                    self.listen(false);
+                    self.editor = None;
+                    self.layers.clear();
+                    return;
+                }
+                self.receive(message);
+            }
+            let events = EDIT_EVENTS.with_borrow_mut(std::mem::take);
+            events.into_iter().for_each(|event| self.edit(event));
+            self.look_up_lyrics();
+
+            let now = self.now();
+            if now - self.measured > 2.0 {
+                self.measure_screen();
+            }
+            let opacity = self.wakefulness(now);
+            let wait = if self.awake {
+                // Pesan Windows bisa membangunkan kita lebih awal. Tetap tunggu jadwalnya,
+                // supaya tidak menggambar lebih sering dari yang bisa ditampilkan layar.
+                if now >= next_frame {
+                    // Pakai jam layar, bukan jam saat kita bangun yang selalu meleset sedikit.
+                    // Dengan begitu jarak gerak di setiap gambar sama besar.
+                    let time = if now - next_frame < self.period { next_frame } else { now };
+                    let started = self.now();
+                    self.frames += 1;
+                    self.render(time, (time - last).clamp(0.001, 0.1) as f32, opacity);
+                    self.watch_load(self.now() - started);
+                    last = time;
+                    next_frame = self.next_refresh(time + self.period);
+                }
+                (next_frame - self.now()).max(0.001)
+            } else if self.lookup.is_some() || self.view.playing {
+                0.1
+            } else {
+                2.0
+            };
+            unsafe {
+                let due = -((wait * 1e7) as i64); // Minus berarti "sekian waktu dari sekarang"
+                let _ = SetWaitableTimer(timer, &due, 0, None, None, false);
+                MsgWaitForMultipleObjects(Some(&handles), false, INFINITE, QS_ALLINPUT);
+            }
+        }
+    }
+
+    fn measure_screen(&mut self) {
+        self.measured = self.now();
+        unsafe {
+            let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut self.area as *mut RECT as _), Default::default());
+            self.scale = GetDpiForSystem() as f32 / 96.0;
+            let screen = GetDC(None);
+            let rate = GetDeviceCaps(Some(screen), VREFRESH) as f64;
+            ReleaseDC(None, screen);
+            self.refresh_time = 1.0 / if (50.0..=500.0).contains(&rate) { rate } else { 60.0 };
+            // Game atau video layar penuh sedang berjalan
+            let state = SHQueryUserNotificationState();
+            self.fullscreen = state.is_ok_and(|state| state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN);
+        }
+        self.plan();
+    }
+
+    /// Menentukan berapa gambar per detik dan seberapa ramai layarnya.
+    fn plan(&mut self) {
+        let mut mode = self.settings.performance;
+        if self.fullscreen && mode == Performance::Balanced {
+            mode = Performance::Light;
+        }
+        let rate = 1.0 / self.refresh_time;
+        // Berapa kali layar berganti untuk satu gambar baru
+        let every = match mode {
+            _ if self.eased => (rate / 30.0).round(),
+            Performance::Light => (rate / 30.0).round(),
+            Performance::Balanced => (rate / 60.0).round(),
+            Performance::Smooth => (rate / 121.0).ceil(),
+        };
+        // Selalu kelipatan dari layar, supaya jarak antargambar tetap sama
+        self.period = every.max(1.0) * self.refresh_time;
+        self.drawn = self.settings.clone();
+        if mode == Performance::Light {
+            self.drawn.decor_amount = (self.settings.decor_amount * 0.5).max(3.0);
+            if self.fullscreen {
+                self.drawn.decor = Decor::Off;
+            }
+        }
+    }
+
+    /// Kalau komputernya tidak sanggup, turunkan kecepatan daripada tersendat-sendat.
+    fn watch_load(&mut self, spent: f64) {
+        self.load += (spent - self.load) * 0.05;
+        let now = self.now();
+        let share = self.load / self.period;
+        let change = if self.eased { share < 0.12 && now - self.eased_at > 20.0 } else { share > 0.6 && now - self.eased_at > 3.0 };
+        if change {
+            (self.eased, self.eased_at) = (!self.eased, now);
+            self.plan();
+        }
+    }
+
+    /// Saat layar berganti gambar yang paling dekat dengan `ideal`.
+    fn next_refresh(&self, ideal: f64) -> f64 {
+        let now = self.now();
+        let mut info = DWM_TIMING_INFO { cbSize: size_of::<DWM_TIMING_INFO>() as u32, ..Default::default() };
+        let (mut counter, mut frequency) = (0, 0);
+        let known = unsafe {
+            DwmGetCompositionTimingInfo(HWND::default(), &mut info).is_ok()
+                && QueryPerformanceCounter(&mut counter).is_ok()
+                && QueryPerformanceFrequency(&mut frequency).is_ok()
+        };
+        let (blank, refresh) = (info.qpcVBlank, info.qpcRefreshPeriod);
+        if !known || blank == 0 || refresh == 0 || frequency == 0 {
+            return ideal.max(now);
+        }
+        let step = refresh as f64 / frequency as f64;
+        let last = now - (counter as f64 - blank as f64) / frequency as f64;
+        // Info yang janggal (layar lain atau driver tertentu) diabaikan
+        if (step / self.refresh_time - 1.0).abs() > 0.2 || (now - last).abs() > 1.0 {
+            return ideal.max(now);
+        }
+        let mut next = last + ((ideal - last) / step).round() * step;
+        while next <= now {
+            next += step;
+        }
+        next
+    }
+
+    fn receive(&mut self, message: Message) {
+        match message {
+            Message::Settings(settings) => {
+                self.settings = *settings;
+                crate::language::set(self.settings.language);
+                self.plan();
+                if self.settings.mode == Mode::Scatter {
+                    self.set_editing(false);
+                }
+                if self.source != Some(self.settings.source) {
+                    self.refresh();
+                }
+            }
+            Message::Sessions(sessions) => {
+                self.sessions = sessions;
+                self.refresh();
+            }
+            Message::Lyrics(key, result) if key == format!("{}\n{}", self.track_key, self.searched) => match result {
+                Ok(lyrics) => {
+                    (self.view.status, self.view.word_sync) = (lyrics.status, lyrics.word_sync);
+                    self.set_song(lyrics.lines);
+                }
+                Err(_) => {
+                    self.view.status = Status::Error;
+                    self.retry_at = Some(self.now() + RETRY_LYRICS);
+                    self.publish();
+                }
+            },
+            Message::Lyrics(..) | Message::Quit => {}
+            Message::Heard(loopback::Heard::Beat(strength)) => {
+                if self.view.playing && self.settings.beat && self.drag.is_none() {
+                    self.overlay.hit(strength);
+                }
+            }
+            Message::Heard(loopback::Heard::Working(working)) => {
+                self.view.beat_error = !working;
+                self.publish();
+            }
+            Message::Command(command) => match command {
+                Command::ToggleVisible => {
+                    self.view.visible = !self.view.visible;
+                    if !self.view.visible {
+                        self.set_editing(false);
+                    }
+                    self.publish();
+                }
+                Command::ToggleEditing => self.set_editing(!self.view.editing),
+                Command::TogglePlay if self.view.player == Player::Demo => {
+                    self.demo.toggle();
+                    self.refresh();
+                }
+                Command::Seek(position) if self.view.player == Player::Demo => {
+                    self.demo.seek(position);
+                    self.refresh();
+                }
+                _ => {}
+            },
+        }
+    }
+
+    /// Menentukan lagu yang aktif dari sumber yang dipilih.
+    fn refresh(&mut self) {
+        let source = self.settings.source;
+        if self.source.replace(source) != Some(source) {
+            self.track_key.clear();
+        }
+        if source == Source::Demo {
+            if self.track_key != "demo" {
+                self.track_key = "demo".into();
+                self.lookup = None;
+                self.demo = DemoPlayer::default();
+                self.view.title = t(demo::TITLE).into();
+                self.view.artist = "Utakaze".into();
+                (self.view.player, self.view.status, self.view.word_sync) = (Player::Demo, Status::Synced, false);
+                (self.view.duration, self.session) = (demo::DURATION, None);
+                self.set_song(demo::lines());
+            }
+            self.view.playing = self.demo.playing;
+            self.publish();
+            return;
+        }
+        self.session = music::choose(&self.sessions, source).cloned();
+        self.estimator.update(self.session.as_ref(), unix_ms() as i64);
+        match &self.session {
+            None => {
+                if !self.track_key.is_empty() || self.view.status != Status::Idle {
+                    self.track_key.clear();
+                    self.lookup = None;
+                    self.view = View { visible: self.view.visible, editing: self.view.editing, beat_error: self.view.beat_error, ..View::default() };
+                    self.set_song(Vec::new());
+                }
+            }
+            Some(session) => {
+                (self.view.playing, self.view.duration) = (session.playing, session.duration);
+                let key = format!("{}\n{}\n{}\n{}", session.app, session.title, session.artist, session.album);
+                if key != self.track_key {
+                    self.track_key = key;
+                    self.view.title = session.title.clone();
+                    self.view.artist = session.artist.clone();
+                    self.view.player = match session {
+                        s if s.is_spotify() => Player::Spotify,
+                        s if s.is_youtube_app() => Player::YouTube,
+                        s if s.is_browser() => Player::Browser,
+                        _ => Player::Other,
+                    };
+                    self.start_lookup();
+                    self.set_song(Vec::new());
+                } else if self.lookup.is_none() && session.duration > 0.0 && (session.duration - self.searched).abs() > DURATION_CHANGED {
+                    // Browser sering mengabarkan judul baru sebelum panjang lagunya
+                    self.start_lookup();
+                }
+            }
+        }
+        self.publish();
+    }
+
+    fn start_lookup(&mut self) {
+        (self.view.status, self.view.word_sync) = (Status::Loading, false);
+        self.lookup = Some(Lookup { since: self.now(), changed_at: unix_ms() });
+        self.retry_at = None;
+    }
+
+    fn look_up_lyrics(&mut self) {
+        let now = self.now();
+        if self.retry_at.is_some_and(|time| now >= time) {
+            self.start_lookup();
+        }
+        let (Some(lookup), Some(session)) = (&self.lookup, &self.session) else { return };
+        // Durasi sering baru terisi sesaat setelah lagu berganti. Tunggu sampai Windows
+        // mengabarkan posisi lagu yang baru, tetapi tidak lebih dari 0,7 detik.
+        let ready = session.duration > 0.0 && session.updated_at as f64 > lookup.changed_at - 1000.0;
+        if now - lookup.since < if ready { 0.1 } else { 0.7 } {
+            return;
+        }
+        self.lookup = None;
+        self.searched = session.duration;
+        let track = Track { title: session.title.clone(), artist: session.artist.clone(), album: session.album.clone(), duration: session.duration };
+        let track = if session.is_web() { from_browser(track) } else { track };
+        let service = LyricsService { cache_folder: self.cache.clone(), fetch: http::fetch };
+        let (mailbox, key) = (self.mailbox.clone(), format!("{}\n{}", self.track_key, self.searched));
+        std::thread::spawn(move || mailbox.send(Message::Lyrics(key, service.find(&track))));
+    }
+
+    fn set_song(&mut self, lines: Vec<crate::lyrics::Line>) {
+        self.overlay.set_song(Song { title: self.view.title.clone(), artist: self.view.artist.clone(), duration: self.view.duration, lines });
+        self.publish();
+    }
+
+    fn position(&self) -> f64 {
+        if self.view.player == Player::Demo { self.demo.position() } else { self.estimator.position(unix_ms()) }
+    }
+
+    /// Mengabarkan keadaan terbaru ke jendela kontrol.
+    fn publish(&mut self) {
+        self.view.position = self.position();
+        self.shared.lock().unwrap().view = self.view.clone();
+        unsafe { let _ = PostMessageW(Some(self.ui.handle()), ui::VIEW_CHANGED, WPARAM(0), LPARAM(0)); }
+    }
+
+    /// Setelah musik berhenti atau liriknya habis, overlay memudar lalu tidur. Saat tidur,
+    /// tidak ada jendela, tidak ada gambar, dan suara komputer tidak dibaca.
+    fn wakefulness(&mut self, now: f64) -> f32 {
+        let position = self.position() + self.settings.timing as f64;
+        let singing = self.view.playing && self.overlay.is_needed(position, &self.drawn);
+        let needed = self.view.visible && (self.view.editing || singing);
+        let mut target = 1.0;
+        if needed {
+            self.idle_since = None;
+            if !self.awake {
+                (self.awake, self.shown, self.shown_at) = (true, 0.0, now);
+            }
+        } else if self.awake {
+            let idle = now - *self.idle_since.get_or_insert(now);
+            if idle >= if self.view.visible { SLEEP_AFTER } else { 0.0 } {
+                target = 0.0;
+            }
+        }
+        let passed = (now - self.shown_at).max(0.0) as f32;
+        self.shown_at = now;
+        self.shown = if target > self.shown { (self.shown + passed / FADE_IN).min(1.0) } else { (self.shown - passed / FADE_OUT).max(target) };
+        if self.awake && target == 0.0 && self.shown <= 0.0 {
+            self.awake = false;
+            self.overlay.clear();
+            self.layers.clear();
+        }
+        self.listen(self.awake && self.settings.beat);
+        self.settings.opacity / 100.0 * crate::motion::ease_in_out(self.shown)
+    }
+
+    fn listen(&mut self, wanted: bool) {
+        match (wanted, &self.listening) {
+            (true, None) => {
+                let flag = Arc::new(AtomicBool::new(true));
+                let mailbox = self.mailbox.clone();
+                loopback::listen(flag.clone(), move |heard| mailbox.send(Message::Heard(heard)));
+                self.listening = Some(flag);
+            }
+            (false, Some(flag)) => {
+                flag.store(false, Ordering::Relaxed);
+                self.listening = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn render(&mut self, now: f64, delta: f32, opacity: f32) {
+        let position = self.position() + self.settings.timing as f64;
+        let frame = Frame {
+            now, delta, position,
+            playing: self.view.playing,
+            settings: &self.drawn,
+            screen: ((self.area.right - self.area.left) as f32, (self.area.bottom - self.area.top) as f32),
+            scale: self.scale,
+            opacity,
+            touches: &self.touches,
+            turn: (self.drawn.performance != Performance::Smooth && !self.eased).then_some(self.frames),
+        };
+        let origin = (self.area.left, self.area.top);
+        self.layers.set_topmost(self.settings.always_on_top);
+        if self.view.editing {
+            let area = self.overlay.line_box(&frame);
+            if let Some(editor) = &mut self.editor {
+                editor.show(&edit_frame(area, self.scale, frame.screen, crate::presets::panel(self.settings.theme)), origin);
+            }
+        }
+        let layers = &mut self.layers;
+        self.overlay.draw(&frame, &mut |key, canvas| layers.show(key, canvas, origin));
+        self.layers.finish();
+    }
+
+    /// Mode geser: sebuah bingkai muncul di belakang lirik dan bisa diseret dengan mouse.
+    fn set_editing(&mut self, editing: bool) {
+        let editing = editing && self.settings.mode != Mode::Scatter;
+        if editing == self.view.editing {
+            return;
+        }
+        self.view.editing = editing;
+        self.drag = None;
+        self.editor = None;
+        if editing {
+            self.view.visible = true;
+            self.editor = Layer::new(true, true).ok();
+            if let Some(editor) = &self.editor {
+                unsafe {
+                    let _ = SetForegroundWindow(editor.window);
+                    let _ = SetFocus(Some(editor.window));
+                }
+            }
+            self.layers.clear(); // Dibuat ulang supaya lirik berada di depan bingkai
+        }
+        self.publish();
+    }
+
+    fn edit(&mut self, event: EditEvent) {
+        let mut cursor = POINT::default();
+        unsafe { let _ = GetCursorPos(&mut cursor); }
+        match event {
+            EditEvent::Press => self.drag = Some((cursor, (self.settings.offset_x, self.settings.offset_y))),
+            EditEvent::Drag => {
+                if let Some((start, offset)) = self.drag {
+                    self.settings.offset_x = offset.0 + (cursor.x - start.x) as f32 / self.scale;
+                    self.settings.offset_y = offset.1 + (cursor.y - start.y) as f32 / self.scale;
+                    (self.drawn.offset_x, self.drawn.offset_y) = (self.settings.offset_x, self.settings.offset_y);
+                }
+            }
+            EditEvent::Release => {
+                if self.drag.take().is_some() {
+                    self.shared.lock().unwrap().moved = Some((self.settings.offset_x, self.settings.offset_y));
+                    self.publish();
+                }
+            }
+            EditEvent::Done => self.set_editing(false),
+        }
+    }
+}
+
+fn edit_frame((x, y, w, h): (f32, f32, f32, f32), scale: f32, screen: (f32, f32), color: Color) -> Canvas {
+    let mut canvas = Canvas::default();
+    let (hint, pad) = (30.0 * scale, 10.0 * scale);
+    let (left, top) = ((x - pad).max(0.0), (y - pad - hint).max(0.0));
+    let (right, bottom) = ((x + w + pad).min(screen.0), (y + h + pad).min(screen.1));
+    canvas.reset(left as i32, top as i32, (right - left) as usize, (bottom - top) as usize);
+    let (width, height) = (right - left, bottom - top);
+    let line = 2.0 * scale;
+    canvas.rounded(left, top, width, height, 4.0 * scale, color, 0.7);
+    canvas.rounded(left + line, top + line, width - line * 2.0, 3.0 * scale, 1.5 * scale, Color::hex(0xffffff), 0.5);
+    let size = 14.0 * scale;
+    let sprite = Fonts::default().sprite(t("Seret ke tempat yang Anda mau, lalu tekan Esc"), Font::Maru, Weight::Normal, size);
+    canvas.draw_all(&[Draw {
+        place: Affine::new(left + width / 2.0, top + hint * 0.6, 0.0, 0.0, 1.0, 1.0),
+        center: (sprite.origin.0 + sprite.advance / 2.0, sprite.origin.1 - size * MIDDLE),
+        sprite: &sprite, color: Color::hex(0xffffff), glow: None, alpha: 1.0, blur: 0.0, ghost: 0.0,
+    }]);
+    canvas
+}

@@ -1,0 +1,6 @@
+# Hasil build dan gambar uji
+target/
+preview/
+
+# File .exe dibagikan lewat halaman Releases, bukan disimpan di repo
+*.exe

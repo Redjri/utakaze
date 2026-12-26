@@ -1,0 +1,920 @@
+//! Jendela kontrol: menggambar tampilan dan menerjemahkan klik menjadi perintah.
+//! Tidak bergantung pada Windows, jadi tampilannya bisa diuji lewat file PNG.
+mod paint;
+
+use crate::{
+    art::Scene,
+    language::{self, t},
+    lyrics::Status,
+    presets::{ANIMATIONS, COLORS, THEMES},
+    settings::*,
+    text::Fonts,
+};
+use paint::{palette, Painter, Rect};
+pub use resvg::tiny_skia::Pixmap;
+
+pub const WIDTH: f32 = 800.0;
+pub const HEIGHT: f32 = 680.0;
+const PANEL: f32 = 480.0;
+const PAD: f32 = 30.0;
+/// Tinggi bagian judul halaman, yang tidak ikut tergulir.
+const HEADER: f32 = 66.0;
+const PAGES: [&str; 5] = ["Tampilan", "Teks", "Gerak", "Lagu", "Panduan"];
+const STEPS: usize = 5;
+
+/// Semua yang perlu diketahui jendela kontrol tentang lagu dan overlay.
+#[derive(Clone, Debug)]
+pub struct View {
+    pub title: String,
+    pub artist: String,
+    pub status: Status,
+    pub word_sync: bool,
+    pub player: Player,
+    pub position: f64,
+    pub duration: f64,
+    pub playing: bool,
+    pub visible: bool,
+    pub editing: bool,
+    pub beat_error: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Player {
+    None,
+    Spotify,
+    YouTube,
+    Browser,
+    Other,
+    Demo,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        View { title: String::new(), artist: String::new(), status: Status::Idle, word_sync: false, player: Player::None, position: 0.0, duration: 0.0, playing: false, visible: true, editing: false, beat_error: false }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Command {
+    TogglePlay,
+    Seek(f64),
+    ToggleVisible,
+    ToggleEditing,
+    PickTextColor,
+    PickHighlightColor,
+    AddFont,
+    OpenFontFolder,
+    Quit,
+}
+
+type Edit = Box<dyn Fn(&mut Settings)>;
+
+/// Yang terjadi saat sebuah bagian ditekan.
+enum Action {
+    Edit(Edit),
+    Slider { min: f32, max: f32, step: f32, set: fn(&mut Settings, f32) },
+    Seek,
+    Page(usize),
+    /// Langkah tutorial.
+    Step(usize),
+    /// Membuka atau menutup daftar pilihan.
+    Fold(&'static str),
+    Command(Command),
+}
+
+struct Hit {
+    area: Rect,
+    in_panel: bool,
+    action: Action,
+}
+
+/// Hasil dari satu klik atau geseran.
+pub enum Outcome {
+    Changed,
+    /// Halaman lain dibuka, cukup digambar ulang.
+    Page,
+    Command(Command),
+    Nothing,
+}
+
+pub struct Control {
+    fonts: Fonts,
+    scene: Option<Scene>,
+    /// Gambar kecil setiap tema, dan ukurannya.
+    thumbnails: (u32, Vec<Pixmap>),
+    page: usize,
+    step: usize,
+    image: Pixmap,
+    scale: f32,
+    scroll: f32,
+    scroll_to: f32,
+    content: f32,
+    hits: Vec<Hit>,
+    hovered: Option<usize>,
+    dragging: Option<usize>,
+    /// Nama file font milik pengguna.
+    pub own_fonts: Vec<String>,
+    /// Daftar pilihan yang sedang terbuka. Hanya satu, supaya halamannya tetap pendek.
+    open: Option<&'static str>,
+}
+
+impl Control {
+    pub fn new(width: u32, height: u32, scale: f32) -> Control {
+        Control {
+            fonts: Fonts::default(), scene: None, thumbnails: (0, Vec::new()), page: 0, step: 0,
+            image: Pixmap::new(width.max(1), height.max(1)).unwrap(),
+            scale, scroll: 0.0, scroll_to: 0.0, content: 0.0, hits: Vec::new(), hovered: None, dragging: None, own_fonts: Vec::new(), open: None,
+        }
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32, scale: f32) {
+        self.image = Pixmap::new(width.max(1), height.max(1)).unwrap();
+        self.scale = scale;
+    }
+
+    pub fn image(&self) -> &Pixmap {
+        &self.image
+    }
+
+    fn size(&self) -> (f32, f32) {
+        (self.image.width() as f32 / self.scale, self.image.height() as f32 / self.scale)
+    }
+
+    /// Menggambar semuanya.
+    pub fn draw(&mut self, view: &View, settings: &Settings) {
+        language::set(settings.language);
+        self.hits.clear();
+        self.draw_panel(settings, view);
+        self.draw_player(view, settings);
+    }
+
+    /// Hanya bagian kiri, dipanggil beberapa kali per detik selama lagu berjalan.
+    pub fn draw_player(&mut self, view: &View, settings: &Settings) {
+        self.hits.retain(|hit| hit.in_panel);
+        let (width, height) = self.size();
+        let left = width - PANEL;
+        let colors = palette(settings.theme);
+        let demo = view.player == Player::Demo;
+        let progress = if view.duration > 0.0 { (view.position / view.duration) as f32 } else { 0.0 };
+
+        let scene_height = (height - 246.0).max(120.0);
+        let pixels = ((left * self.scale) as u32, (scene_height * self.scale) as u32);
+        if !self.scene.as_ref().is_some_and(|s| s.matches(settings.theme, pixels.0, pixels.1)) {
+            self.scene = Some(Scene::new(settings.theme, pixels.0, pixels.1));
+        }
+        let hovered = self.hovered;
+        let first = self.hits.len();
+        let mut p = Painter::new(&mut self.image, &mut self.fonts, self.scale);
+        p.fill(Rect::new(0.0, 0.0, left, height), 0.0, colors.panel, 1.0);
+        p.image(self.scene.as_mut().unwrap().at(progress), 0.0, 0.0);
+
+        let (x, limit) = (24.0, left - 48.0);
+        let mut y = scene_height + 20.0;
+        let title = if view.title.is_empty() { t("Belum ada lagu") } else { &view.title };
+        p.text_in(if demo { t(title) } else { title }, x, y, limit, 23.0, Font::Mincho, Weight::Medium, colors.ink);
+        y += 33.0;
+        p.text_in(&view.artist, x, y, limit, 14.0, Font::Kaku, Weight::Normal, colors.ink);
+        y += 21.0;
+        p.text_in(&status_text(view), x, y, limit, 13.0, Font::Kaku, Weight::Normal, colors.soft);
+        y += 31.0;
+
+        let mut hits = Vec::new();
+        let seconds = view.position.max(0.0) as u64;
+        let time = format!("{}:{:02}", seconds / 60, seconds % 60);
+        let time_width = p.width(&time, 13.0);
+        let bar = Rect::new(x - 8.0, y, limit - 30.0, 18.0);
+        p.track(bar, progress, demo, &colors);
+        if demo {
+            hits.push((bar, Action::Seek));
+        }
+        p.label(&time, x + limit - time_width, y + 1.0, 13.0, colors.soft);
+        y += 32.0;
+
+        // Tombol berupa teks saja
+        let mut commands = Vec::new();
+        if demo {
+            commands.push((if view.playing { "Jeda" } else { "Putar" }, Command::TogglePlay));
+        }
+        commands.push((if view.visible { "Sembunyikan" } else { "Tampilkan" }, Command::ToggleVisible));
+        if settings.mode != Mode::Scatter {
+            commands.push((if view.editing { "Selesai" } else { "Geser" }, Command::ToggleEditing));
+        }
+        commands.push(("Keluar", Command::Quit));
+        let mut at = x;
+        for (label, command) in commands {
+            let width = p.width(label, 14.0);
+            let area = Rect::new(at - 8.0, y - 6.0, width + 16.0, 30.0);
+            let color = if hovered == Some(first + hits.len()) { colors.accent } else { colors.ink };
+            p.label(label, at, y, 14.0, color);
+            hits.push((area, Action::Command(command)));
+            at += width + 22.0;
+        }
+        y += 34.0;
+        for line in ["Lirik tetap jalan walau jendela ini ditutup.", "Ctrl+Alt+L sembunyikan, Ctrl+Alt+M geser."] {
+            p.label(line, x, y, 12.0, colors.soft);
+            y += 17.0;
+        }
+        self.hits.extend(hits.into_iter().map(|(area, action)| Hit { area, in_panel: false, action }));
+    }
+
+    fn draw_panel(&mut self, settings: &Settings, view: &View) {
+        let (width, height) = self.size();
+        let left = width - PANEL;
+        let colors = palette(settings.theme);
+        let thumbnail = ((PANEL - PAD * 2.0 - 36.0) / 4.0, 62.0);
+        let pixels = ((thumbnail.0 * self.scale) as u32, (thumbnail.1 * self.scale) as u32);
+        if settings.guided && self.page == 0 && self.thumbnails.0 != pixels.0 {
+            self.thumbnails = (pixels.0, THEMES.iter().map(|t| Scene::new(t.theme, pixels.0, pixels.0 * 6 / 5).at(0.45).clone()).map(|image| middle(&image, pixels.1)).collect());
+        }
+        let limit = (self.content - height).max(0.0);
+        (self.scroll, self.scroll_to) = (self.scroll.clamp(0.0, limit), self.scroll_to.clamp(0.0, limit));
+        let mut panel = Panel {
+            p: Painter::new(&mut self.image, &mut self.fonts, self.scale),
+            x: left + PAD, width: PANEL - PAD * 2.0, y: HEADER + 14.0 - self.scroll,
+            colors, hits: Vec::new(), hovered: self.hovered, open: self.open,
+        };
+        panel.p.fill(Rect::new(left, 0.0, PANEL, height), 0.0, colors.panel, 1.0);
+
+        // Judul halaman didaftarkan lebih dulu supaya menang atas isi yang tergulir di bawahnya
+        let mut x = panel.x;
+        let mut tabs = Vec::new();
+        for (i, name) in PAGES.iter().enumerate().filter(|_| settings.guided) {
+            let width = panel.p.fonts_width(t(name), Font::Mincho, Weight::Medium, 18.0);
+            tabs.push((x, width));
+            panel.hits.push((Rect::new(x - 10.0, 12.0, width + 20.0, HEADER - 16.0), Action::Page(i)));
+            x += width + 24.0;
+        }
+
+        match self.page {
+            _ if !settings.guided => panel.tutorial(self.step, settings, view),
+            0 => {
+                panel.themes(settings, &self.thumbnails.1, thumbnail);
+                panel.options("Mode lirik", Mode::ALL, settings.mode, Mode::label, |s, v| s.mode = v);
+                panel.rule();
+                panel.palettes(settings);
+                panel.hint("Berlaku untuk semua mode, intro, dan elemen.");
+                panel.y += 6.0;
+                panel.color("Warna teks", settings.text_color, Command::PickTextColor);
+                panel.color("Warna sorotan", settings.highlight_color, Command::PickHighlightColor);
+                panel.slider("Opasitas", settings.opacity, (20.0, 100.0, 1.0), "%", |s, v| s.opacity = v);
+                panel.options("Kelancaran", Performance::ALL, settings.performance, Performance::label, |s, v| s.performance = v);
+                panel.hint(match settings.performance {
+                    Performance::Light => "30 gambar per detik dan elemen lebih sedikit.",
+                    Performance::Balanced => "60 gambar per detik. Lebih ringan saat main game.",
+                    Performance::Smooth => "Sampai 120 gambar per detik. Untuk komputer yang kuat.",
+                });
+                panel.rule();
+                panel.folded("Elemen", Decor::ALL, settings.decor, Decor::label, |s, v| s.decor = v);
+                if settings.decor != Decor::Off {
+                    panel.slider("Jumlah", settings.decor_amount, (3.0, 30.0, 1.0), "", |s, v| s.decor_amount = v);
+                    panel.slider("Ukuran elemen", settings.decor_size, (50.0, 250.0, 5.0), "%", |s, v| s.decor_size = v);
+                }
+            }
+            1 => {
+                panel.fonts(settings, &self.own_fonts);
+                panel.options("Ketebalan", Weight::ALL, settings.weight, Weight::label, |s, v| s.weight = v);
+                panel.slider("Ukuran", settings.font_size, (15.0, 96.0, 1.0), " px", |s, v| s.font_size = v);
+                panel.rule();
+                if settings.mode == Mode::Scatter {
+                    panel.slider("Kata sekaligus", settings.words_per_group, (1.0, 5.0, 1.0), "", |s, v| s.words_per_group = v);
+                    panel.slider("Luas sebaran", settings.spread, (30.0, 100.0, 1.0), "%", |s, v| s.spread = v);
+                    panel.slider("Lama bertahan", settings.hold, (0.0, 8.0, 0.5), " dtk", |s, v| s.hold = v);
+                } else {
+                    panel.options("Posisi", Place::ALL, settings.position, Place::label, |s, v| (s.position, s.offset_x, s.offset_y) = (v, 0.0, 0.0));
+                    let whole_lines = settings.mode != Mode::Single;
+                    if whole_lines {
+                        panel.options("Rata", Align::ALL, settings.align, Align::label, |s, v| s.align = v);
+                    }
+                    panel.slider("Lebar", settings.width, (20.0, 100.0, 1.0), "%", |s, v| s.width = v);
+                    if whole_lines && settings.mode != Mode::Compact {
+                        panel.switch("Lirik sebelumnya", settings.show_previous, |s| s.show_previous = !s.show_previous);
+                    }
+                    if whole_lines {
+                        panel.switch("Lirik berikutnya", settings.show_next, |s| s.show_next = !s.show_next);
+                    }
+                }
+                panel.switch("Selalu di atas", settings.always_on_top, |s| s.always_on_top = !s.always_on_top);
+            }
+            2 => {
+                panel.motions(settings);
+                panel.rule();
+                panel.folded("Animasi", Animation::ALL, settings.animation, Animation::label, |s, v| s.animation = v);
+                panel.slider("Durasi", settings.duration, (200.0, 2000.0, 50.0), " ms", |s, v| s.duration = v);
+                panel.slider("Hentakan akhir", settings.punch, (0.0, 100.0, 1.0), "%", |s, v| s.punch = v);
+                panel.hint("Kata terakhir setiap baris membesar dan bergetar.");
+                panel.rule();
+                panel.switch("Ikuti beat", settings.beat, |s| s.beat = !s.beat);
+                panel.slider("Zoom", settings.zoom, (0.0, 100.0, 1.0), "%", |s, v| s.zoom = v);
+                panel.slider("Shake", settings.shake, (0.0, 100.0, 1.0), "%", |s, v| s.shake = v);
+                panel.hint(if view.beat_error { "Suara komputer tidak bisa dibaca." } else { "Dibaca dari suara komputer, tidak direkam." });
+            }
+            3 => {
+                panel.options("Sumber", Source::ALL, settings.source, Source::label, |s, v| s.source = v);
+                panel.hint(match settings.source {
+                    Source::Auto => "Spotify lebih dulu, lalu browser atau pemutar lain.",
+                    Source::Spotify => "Hanya aplikasi Spotify di komputer ini.",
+                    Source::YouTube => "Lagu dari browser atau aplikasi YouTube Music.",
+                    Source::Demo => "Lagu buatan kami untuk mencoba tampilan, tanpa suara.",
+                });
+                panel.y += 8.0;
+                panel.slider("Geser waktu", settings.timing, (-5.0, 5.0, 0.1), " dtk", |s, v| s.timing = v);
+                panel.hint("Ke kanan jika lirik terlambat, ke kiri jika terlalu cepat.");
+                panel.hint("Bisa juga dengan Ctrl+Alt+titik dan Ctrl+Alt+koma.");
+                panel.rule();
+                if settings.mode != Mode::Compact {
+                    panel.switch("Intro judul lagu", settings.intro, |s| s.intro = !s.intro);
+                }
+                panel.link("Kembalikan semua pengaturan ke awal", Settings::reset);
+            }
+            _ => {
+                panel.options("Bahasa", Language::ALL, settings.language, Language::label, |s, v| s.language = v);
+                panel.link("Ulangi tutorial awal", |s| s.guided = false);
+                panel.rule();
+                for (title, text) in HELP {
+                    panel.topic(title, text);
+                }
+            }
+        }
+
+        if settings.guided {
+            panel.p.fill(Rect::new(left, 0.0, PANEL, HEADER), 0.0, colors.panel, 1.0);
+        }
+        for (i, (x, width)) in tabs.into_iter().enumerate() {
+            let color = if i == self.page { colors.ink } else if panel.hovered == Some(i) { colors.accent } else { colors.soft };
+            panel.p.text(t(PAGES[i]), x, 24.0, 18.0, Font::Mincho, Weight::Medium, color);
+            if i == self.page {
+                panel.p.fill(Rect::new(x, 52.0, width, 2.0), 0.0, colors.accent, 1.0);
+            }
+        }
+
+        let (hits, bottom) = (std::mem::take(&mut panel.hits), panel.y + 24.0);
+        let content = bottom + self.scroll;
+        if content > height {
+            let room = height - HEADER;
+            let length = room * height / content;
+            let top = HEADER + self.scroll / (content - height) * (room - length);
+            panel.p.fill(Rect::new(width - 6.0, top, 2.0, length - 6.0), 0.0, colors.soft, 0.6);
+        }
+        self.content = content;
+        self.hits = hits.into_iter().map(|(area, action)| Hit { area, in_panel: true, action }).collect();
+    }
+
+    fn find(&self, x: f32, y: f32) -> Option<usize> {
+        let (x, y) = (x / self.scale, y / self.scale);
+        self.hits.iter().position(|hit| hit.area.contains(x, y))
+    }
+
+    /// Mengembalikan true jika tampilan perlu digambar ulang.
+    pub fn hover(&mut self, x: f32, y: f32) -> bool {
+        let found = self.find(x, y);
+        std::mem::replace(&mut self.hovered, found) != found
+    }
+
+    pub fn is_dragging(&self) -> bool {
+        self.dragging.is_some()
+    }
+
+    pub fn is_hovering(&self) -> bool {
+        self.hovered.is_some()
+    }
+
+    pub fn press(&mut self, x: f32, y: f32, settings: &mut Settings, view: &View) -> Outcome {
+        let Some(index) = self.find(x, y) else { return Outcome::Nothing };
+        match &self.hits[index].action {
+            Action::Edit(edit) => {
+                edit(settings);
+                Outcome::Changed
+            }
+            Action::Command(command) => Outcome::Command(*command),
+            Action::Step(step) => {
+                (self.step, self.scroll, self.scroll_to) = (*step, 0.0, 0.0);
+                if *step >= STEPS {
+                    (self.step, self.page) = (0, 0);
+                    settings.guided = true;
+                    return Outcome::Changed;
+                }
+                Outcome::Page
+            }
+            Action::Fold(name) => {
+                self.open = if self.open == Some(*name) { None } else { Some(*name) };
+                Outcome::Page
+            }
+            Action::Page(page) => {
+                let page = *page;
+                self.open_page(page);
+                Outcome::Page
+            }
+            Action::Slider { .. } | Action::Seek => {
+                self.dragging = Some(index);
+                self.drag(x, settings, view)
+            }
+        }
+    }
+
+    pub fn drag(&mut self, x: f32, settings: &mut Settings, view: &View) -> Outcome {
+        let Some(hit) = self.dragging.and_then(|i| self.hits.get(i)) else { return Outcome::Nothing };
+        let amount = ((x / self.scale - hit.area.x - 8.0) / (hit.area.w - 16.0)).clamp(0.0, 1.0);
+        match hit.action {
+            Action::Slider { min, max, step, set } => {
+                let value = min + ((max - min) * amount / step).round() * step;
+                set(settings, (value * 100.0).round() / 100.0);
+                Outcome::Changed
+            }
+            Action::Seek => Outcome::Command(Command::Seek(amount as f64 * view.duration)),
+            _ => Outcome::Nothing,
+        }
+    }
+
+    pub fn release(&mut self) {
+        self.dragging = None;
+    }
+
+    pub fn open_step(&mut self, step: usize) {
+        self.step = step;
+    }
+
+    pub fn unfold(&mut self, name: &'static str) {
+        self.open = Some(name);
+    }
+
+    pub fn open_page(&mut self, page: usize) {
+        (self.page, self.scroll, self.scroll_to) = (page, 0.0, 0.0);
+    }
+
+    pub fn wheel(&mut self, steps: f32) {
+        let limit = (self.content - self.size().1).max(0.0);
+        self.scroll_to = (self.scroll_to - steps * 90.0).clamp(0.0, limit);
+    }
+
+    /// Menggulir sedikit demi sedikit ke tujuannya. Mengembalikan true jika bergerak.
+    pub fn glide(&mut self, delta: f32) -> bool {
+        let rest = self.scroll_to - self.scroll;
+        if rest == 0.0 {
+            return false;
+        }
+        self.scroll = if rest.abs() < 0.4 { self.scroll_to } else { self.scroll + rest * (1.0 - (-delta / 0.07).exp()) };
+        true
+    }
+
+    pub fn is_gliding(&self) -> bool {
+        self.scroll != self.scroll_to
+    }
+}
+
+/// Mengambil bagian tengah gambar setinggi `height`.
+fn middle(image: &Pixmap, height: u32) -> Pixmap {
+    let mut result = Pixmap::new(image.width(), height).unwrap();
+    let top = (image.height().saturating_sub(height) as f32 * 0.55) as i32;
+    result.draw_pixmap(0, -top, image.as_ref(), &Default::default(), Default::default(), None);
+    result
+}
+
+fn status_text(view: &View) -> String {
+    let status = match view.status {
+        Status::Idle => return t("Putar lagu di Spotify atau YouTube Music.").into(),
+        Status::Loading => "Mencari lirik...",
+        Status::Synced if view.word_sync => "Lirik tersinkron per kata",
+        Status::Synced => "Lirik tersinkron",
+        Status::Near => "Lirik dari versi lain, bisa meleset",
+        Status::Plain => "Lirik ada, tetapi tanpa waktu",
+        Status::Instrumental => "Lagu instrumental",
+        Status::Missing => "Lirik tidak ditemukan di LRCLIB",
+        Status::Error => "LRCLIB tidak terhubung, mencoba lagi...",
+    };
+    let player = match view.player {
+        Player::None => return t(status).into(),
+        Player::Spotify => "dari Spotify",
+        Player::YouTube => "dari YouTube Music",
+        Player::Browser => "dari browser",
+        Player::Other => "dari pemutar lain",
+        Player::Demo => "lagu contoh tanpa suara",
+    };
+    format!("{}, {}", t(status), t(player))
+}
+
+/// Membantu menyusun isi panel dari atas ke bawah. Setiap baris: nama di kiri, pilihan di kanan.
+struct Panel<'a> {
+    p: Painter<'a>,
+    x: f32,
+    y: f32,
+    width: f32,
+    colors: paint::Palette,
+    hits: Vec<(Rect, Action)>,
+    hovered: Option<usize>,
+    open: Option<&'static str>,
+}
+
+const ROW: f32 = 34.0;
+const VALUES: f32 = 124.0;
+
+/// Tanya jawab singkat di halaman Panduan.
+const HELP: &[(&str, &str)] = &[
+    ("Cara mulai", "1. Buka Spotify atau YouTube Music. 2. Putar satu lagu. 3. Tunggu beberapa detik. Judul lagunya muncul di kiri bawah jendela ini, dan liriknya tampil di layar."),
+    ("Memakai YouTube Music", "Buka music.youtube.com di Chrome, Edge, atau Firefox, lalu putar lagu. Di halaman Lagu, pilih sumber YouTube Music. Jeda video di tab lain, karena video itu bisa ikut terbaca."),
+    ("Mengganti tampilan", "Di halaman Tampilan, pilih mode lirik dan warnanya. Di halaman Gerak, pilih preset gerak. Semuanya langsung terlihat, jadi coba saja satu per satu."),
+    ("Lirik tidak muncul", "Baca tulisan di bawah judul lagu, di kiri bawah. Kalau tertulis tidak ditemukan, lirik lagu itu memang belum ada di LRCLIB, gudang lirik gratis yang dipakai Utakaze. Coba lagu lain. Di YouTube Music, pilih versi lagu, bukan video."),
+    ("Lirik terlambat atau terlalu cepat", "Terlambat: tekan Ctrl+Alt+titik. Terlalu cepat: tekan Ctrl+Alt+koma. Tekan beberapa kali sampai pas."),
+    ("Terasa berat atau lag", "Di halaman Tampilan, pilih kelancaran Hemat. Kalau masih berat, ubah Elemen menjadi Mati."),
+    ("Jendela ini hilang", "Klik ikon Utakaze di dekat jam Windows. Kalau tidak kelihatan, klik tanda panah kecil di sebelahnya, atau jalankan Utakaze.exe sekali lagi."),
+    ("Mematikan Utakaze", "Tekan Keluar di kiri bawah. Tombol X hanya menutup jendela ini, dan liriknya tetap jalan."),
+];
+
+impl Panel<'_> {
+    fn edit(&mut self, area: Rect, edit: impl Fn(&mut Settings) + 'static) {
+        self.hits.push((area, Action::Edit(Box::new(edit))));
+    }
+
+    /// Warna untuk bagian yang akan didaftarkan berikutnya.
+    fn tone(&self, active: bool) -> Color {
+        if active {
+            self.colors.accent
+        } else if self.hovered == Some(self.hits.len()) {
+            self.colors.ink
+        } else {
+            self.colors.soft
+        }
+    }
+
+    fn name(&mut self, text: &str) {
+        self.p.label(text, self.x, self.y + 7.0, 14.0, self.colors.ink);
+    }
+
+    /// Satu pilihan berupa teks. Yang aktif berwarna dan bergaris bawah.
+    fn word(&mut self, text: &str, x: f32, y: f32, active: bool) -> f32 {
+        let color = self.tone(active);
+        let width = self.p.width(text, 14.0);
+        self.p.label(text, x, y + 7.0, 14.0, color);
+        if active {
+            self.p.fill(Rect::new(x, y + 27.0, width, 1.5), 0.0, color, 1.0);
+        }
+        width
+    }
+
+    fn rule(&mut self) {
+        self.p.fill(Rect::new(self.x, self.y + 11.0, self.width, 1.0), 0.0, self.colors.line, 1.0);
+        self.y += 23.0;
+    }
+
+    fn hint(&mut self, text: &str) {
+        self.p.label(text, self.x + VALUES, self.y + 1.0, 12.0, self.colors.soft);
+        self.y += 18.0;
+    }
+
+    fn topic(&mut self, title: &str, text: &str) {
+        self.p.text(t(title), self.x, self.y, 15.0, Font::Kaku, Weight::Bold, self.colors.ink);
+        self.y += 23.0;
+        self.y += self.p.paragraph(text, self.x, self.y, self.width, 13.0, self.colors.soft) + 14.0;
+    }
+
+    /// Daftar pilihan ke bawah: nama di kiri, penjelasan di kanan.
+    fn list(&mut self, rows: impl Iterator<Item = (&'static str, &'static str, bool, Edit)>, column: f32) {
+        for (name, about, active, edit) in rows {
+            self.word(name, self.x, self.y, active);
+            let height = self.p.paragraph(about, self.x + column, self.y + 8.0, self.width - column, 13.0, self.colors.soft);
+            self.hits.push((Rect::new(self.x - 8.0, self.y, self.width + 8.0, height + 14.0), Action::Edit(edit)));
+            self.y += height + 16.0;
+        }
+    }
+
+    /// Tutorial untuk orang yang baru pertama kali membuka Utakaze.
+    fn tutorial(&mut self, step: usize, settings: &Settings, view: &View) {
+        self.y -= HEADER - 24.0;
+        let title = ["Selamat datang", "Sambungkan musik Anda", "Lirik mau tampil seperti apa?", "Pilih gerakannya", "Sebelum mulai"][step.min(STEPS - 1)];
+        self.p.text(t(title), self.x, self.y, 23.0, Font::Mincho, Weight::Medium, self.colors.ink);
+        // Kemajuan: satu ruas garis untuk setiap langkah
+        let part = (self.width - 8.0 * (STEPS - 1) as f32) / STEPS as f32;
+        for i in 0..STEPS {
+            let color = if i <= step { self.colors.accent } else { self.colors.line };
+            self.p.fill(Rect::new(self.x + i as f32 * (part + 8.0), self.y + 44.0, part, 2.0), 0.0, color, 1.0);
+        }
+        self.y += 70.0;
+        let ink = self.colors.ink;
+        match step {
+            0 => {
+                self.options("Bahasa", Language::ALL, settings.language, Language::label, |s, v| s.language = v);
+                self.y += 10.0;
+                for text in ["Utakaze menampilkan lirik lagu yang sedang Anda putar, langsung di atas desktop dan mengikuti nyanyiannya.", "Lirik tidak menghalangi klik, jadi Anda tetap bisa bekerja atau bermain seperti biasa."] {
+                    self.y += self.p.paragraph(text, self.x, self.y, self.width, 15.0, ink) + 12.0;
+                }
+            }
+            1 => {
+                let mut x = self.x;
+                for source in [Source::Spotify, Source::YouTube, Source::Auto, Source::Demo] {
+                    let width = self.word(source.label(), x, self.y, settings.source == source);
+                    self.edit(Rect::new(x - 9.0, self.y, width + 18.0, 30.0), move |s| s.source = source);
+                    x += width + 22.0;
+                }
+                self.y += 50.0;
+                let text = match settings.source {
+                    Source::Spotify => "Buka aplikasi Spotify di komputer ini, lalu putar satu lagu. Tidak perlu login di sini.",
+                    Source::YouTube => "Buka music.youtube.com di Chrome, Edge, atau Firefox, lalu putar satu lagu. Jeda dulu video di tab lain.",
+                    Source::Auto => "Putar satu lagu di Spotify, browser, atau pemutar lain. Spotify didahulukan kalau ada dua yang berputar.",
+                    Source::Demo => "Tidak perlu memutar apa pun. Lagu contoh ini tidak bersuara, hanya untuk melihat liriknya.",
+                };
+                self.y += self.p.paragraph(text, self.x, self.y, self.width, 15.0, ink) + 18.0;
+                self.rule();
+                self.y += 6.0;
+                if view.title.is_empty() {
+                    self.y += self.p.paragraph("Belum terbaca. Putar satu lagu, lalu tunggu sebentar.", self.x, self.y, self.width, 14.0, self.colors.soft);
+                } else {
+                    self.p.label("Terbaca", self.x, self.y, 14.0, self.colors.accent);
+                    let title = if view.artist.is_empty() { view.title.clone() } else { format!("{}, {}", view.title, view.artist) };
+                    self.p.text_in(&title, self.x + 76.0, self.y, self.width - 76.0, 14.0, Font::Kaku, Weight::Normal, ink);
+                    self.y += 24.0;
+                    self.p.text_in(&status_text(view), self.x + 76.0, self.y, self.width - 76.0, 13.0, Font::Kaku, Weight::Normal, self.colors.soft);
+                    self.y += 22.0;
+                }
+            }
+            2 => self.list(Mode::ALL.iter().map(|&mode| {
+                let about = match mode {
+                    Mode::Scatter => "Potongan lirik melayang di sekitar layar.",
+                    Mode::Floating => "Satu baris penuh, dengan baris sebelum dan sesudahnya.",
+                    Mode::Cinematic => "Teks besar yang menyala kata demi kata, seperti di film.",
+                    Mode::Compact => "Panel kecil yang tidak banyak memakan tempat.",
+                    Mode::Single => "Satu kata di tengah layar, berganti mengikuti lagu.",
+                };
+                (mode.label(), about, settings.mode == mode, Box::new(move |s: &mut Settings| s.mode = mode) as Edit)
+            }), 116.0),
+            3 => {
+                self.list(ANIMATIONS.iter().take(10).map(|preset| (preset.name, preset.about, preset.is_active(settings), Box::new(move |s: &mut Settings| preset.apply(s)) as Edit)), 116.0);
+                self.y += 6.0;
+                self.y += self.p.paragraph("Semua bisa diatur lebih rinci nanti di halaman Gerak.", self.x, self.y, self.width, 13.0, self.colors.soft);
+            }
+            _ => {
+                self.topic("Menutup jendela ini", "Lirik tetap berjalan. Buka lagi lewat ikon Utakaze di dekat jam Windows. Untuk berhenti, tekan Keluar.");
+                self.topic("Tombol cepat", "Ctrl+Alt+L menyembunyikan lirik. Ctrl+Alt+M menggeser letaknya, kecuali di mode Menyebar.");
+                self.topic("Lirik terlambat atau terlalu cepat", "Terlambat: tekan Ctrl+Alt+titik. Terlalu cepat: tekan Ctrl+Alt+koma. Tekan beberapa kali sampai pas.");
+                self.topic("Butuh bantuan?", "Jawaban singkat dan tutorial ini ada di halaman Panduan.");
+            }
+        }
+
+        self.y += 20.0;
+        self.rule();
+        let last = step + 1 >= STEPS;
+        let mut buttons = vec![(if last { "Mulai pakai Utakaze" } else { "Lanjut" }, step + 1, true)];
+        if step > 0 {
+            buttons.push(("Kembali", step - 1, false));
+        }
+        if !last {
+            buttons.push(("Lewati tutorial", STEPS, false));
+        }
+        let mut x = self.x;
+        for (label, target, main) in buttons {
+            let width = self.word(label, x, self.y, main);
+            self.hits.push((Rect::new(x - 9.0, self.y, width + 18.0, 34.0), Action::Step(target)));
+            x += width + 26.0;
+        }
+        self.y += ROW;
+    }
+
+    /// Baris yang menampilkan pilihan sekarang. Ditekan untuk membuka daftarnya.
+    /// Mengembalikan true jika daftarnya sedang terbuka.
+    fn select(&mut self, name: &'static str, value: &str, colors: Option<(Color, Color)>) -> bool {
+        self.name(name);
+        let open = self.open == Some(name);
+        let tone = self.tone(false);
+        let mut x = self.x + VALUES;
+        if let Some((text, highlight)) = colors {
+            self.p.swatch(x, self.y + 9.0, text, highlight);
+            x += 22.0;
+        }
+        let button = if open { "Tutup" } else { "Ganti" };
+        let right = self.x + self.width - self.p.width(button, 14.0);
+        self.p.text_in(t(value), x, self.y + 7.0, right - x - 16.0, 14.0, Font::Kaku, Weight::Normal, self.colors.accent);
+        self.p.label(button, right, self.y + 7.0, 14.0, tone);
+        self.hits.push((Rect::new(self.x, self.y, self.width, 32.0), Action::Fold(name)));
+        self.y += ROW;
+        open
+    }
+
+    /// Sama seperti `options`, tetapi daftarnya tertutup sampai ditekan.
+    fn folded<T: Copy + PartialEq + 'static>(&mut self, name: &'static str, all: &'static [T], current: T, label: fn(T) -> &'static str, set: fn(&mut Settings, T)) {
+        if self.select(name, label(current), None) {
+            self.options("", all, current, label, set);
+        }
+    }
+
+    fn options<T: Copy + PartialEq + 'static>(&mut self, name: &str, all: &'static [T], current: T, label: fn(T) -> &'static str, set: fn(&mut Settings, T)) {
+        self.name(name);
+        let mut x = self.x + VALUES;
+        for &value in all {
+            let width = self.p.width(label(value), 14.0);
+            if x + width > self.x + self.width {
+                x = self.x + VALUES;
+                self.y += 30.0;
+            }
+            self.word(label(value), x, self.y, value == current);
+            self.edit(Rect::new(x - 9.0, self.y, width + 18.0, 30.0), move |s| set(s, value));
+            x += width + 18.0;
+        }
+        self.y += ROW + 2.0;
+    }
+
+    /// Setiap nama ditulis dengan fontnya sendiri.
+    fn fonts(&mut self, settings: &Settings, own: &[String]) {
+        let own_name = settings.own_font.rsplit_once('.').map_or(settings.own_font.as_str(), |(name, _)| name);
+        if !self.select("Font", if settings.font == Font::Own { own_name } else { settings.font.label() }, None) {
+            return;
+        }
+        let mut x = self.x + VALUES;
+        for &font in Font::ALL.iter().filter(|font| **font != Font::Own) {
+            let active = settings.font == font;
+            // Font piksel jauh lebih lebar dari yang lain
+            let size = if font == Font::Pixel { 10.0 } else { 15.0 };
+            let width = self.p.fonts_width(font.label(), font, Weight::Normal, size);
+            if x + width > self.x + self.width {
+                x = self.x + VALUES;
+                self.y += 31.0;
+            }
+            let color = self.tone(active);
+            self.p.text(font.label(), x, self.y + 7.0 + (15.0 - size) * 0.6, size, font, Weight::Normal, color);
+            if active {
+                self.p.fill(Rect::new(x, self.y + 28.0, width, 1.5), 0.0, color, 1.0);
+            }
+            self.edit(Rect::new(x - 8.0, self.y, width + 16.0, 31.0), move |s| s.font = font);
+            x += width + 17.0;
+        }
+        self.y += ROW + 6.0;
+        self.name("Font sendiri");
+        for file in own {
+            let label = file.rsplit_once('.').map_or(file.as_str(), |(name, _)| name);
+            let active = settings.font == Font::Own && settings.own_font == *file;
+            let color = self.tone(active);
+            self.p.text_in(label, self.x + VALUES, self.y + 7.0, self.width - VALUES, 14.0, Font::Kaku, Weight::Normal, color);
+            if active {
+                let width = self.p.width(label, 14.0).min(self.width - VALUES);
+                self.p.fill(Rect::new(self.x + VALUES, self.y + 27.0, width, 1.5), 0.0, color, 1.0);
+            }
+            let file = file.clone();
+            self.edit(Rect::new(self.x + VALUES - 8.0, self.y, self.width - VALUES + 8.0, 30.0), move |s| (s.font, s.own_font) = (Font::Own, file.clone()));
+            self.y += 30.0;
+        }
+        let mut x = self.x + VALUES;
+        for (label, command) in [("Tambah font...", Command::AddFont), ("Buka foldernya", Command::OpenFontFolder)] {
+            let width = self.word(label, x, self.y, false);
+            self.hits.push((Rect::new(x - 8.0, self.y, width + 16.0, 30.0), Action::Command(command)));
+            x += width + 20.0;
+        }
+        self.y += 32.0;
+        self.hint("File .ttf atau .otf dari komputer Anda.");
+        self.y += 8.0;
+    }
+
+    fn slider(&mut self, name: &str, value: f32, (min, max, step): (f32, f32, f32), unit: &str, set: fn(&mut Settings, f32)) {
+        self.name(name);
+        let area = Rect::new(self.x + VALUES - 8.0, self.y + 5.0, self.width - VALUES - 58.0, 24.0);
+        self.p.track(area, (value - min) / (max - min), true, &self.colors);
+        let shown = if step < 1.0 { format!("{value:.1}{}", t(unit)) } else { format!("{value:.0}{}", t(unit)) };
+        let width = self.p.width(&shown, 14.0);
+        self.p.label(&shown, self.x + self.width - width, self.y + 7.0, 14.0, self.colors.ink);
+        self.hits.push((area, Action::Slider { min, max, step, set }));
+        self.y += ROW;
+    }
+
+    fn switch(&mut self, name: &str, on: bool, toggle: fn(&mut Settings)) {
+        self.name(name);
+        let x = self.x + VALUES;
+        let width = self.word("Nyala", x, self.y, on);
+        self.word("Mati", x + width + 18.0, self.y, !on);
+        self.edit(Rect::new(self.x, self.y, self.width, ROW), toggle);
+        self.y += ROW;
+    }
+
+    fn color(&mut self, name: &str, color: Color, command: Command) {
+        self.name(name);
+        let area = Rect::new(self.x + VALUES, self.y, 130.0, 30.0);
+        let tone = self.tone(false);
+        self.p.fill(Rect::new(area.x, self.y + 9.0, 28.0, 14.0), 0.0, color, 1.0);
+        self.p.label("Ganti", area.x + 40.0, self.y + 7.0, 14.0, tone);
+        self.hits.push((area, Action::Command(command)));
+        self.y += ROW;
+    }
+
+    fn link(&mut self, text: &str, edit: fn(&mut Settings)) {
+        self.y += 6.0;
+        let color = self.tone(false);
+        let width = self.p.width(text, 14.0);
+        self.p.label(text, self.x, self.y + 7.0, 14.0, color);
+        self.edit(Rect::new(self.x, self.y, width, 30.0), edit);
+        self.y += ROW;
+    }
+
+    fn themes(&mut self, settings: &Settings, images: &[Pixmap], (width, height): (f32, f32)) {
+        for (i, theme) in THEMES.iter().enumerate() {
+            let x = self.x + i as f32 * (width + 12.0);
+            let active = settings.theme == theme.theme;
+            self.p.image(&images[i], x, self.y);
+            self.word(theme.theme.label(), x, self.y + height + 1.0, active);
+            self.p.label(theme.about, x, self.y + height + 34.0, 12.0, self.colors.soft);
+            self.edit(Rect::new(x, self.y, width, height + 52.0), move |s| (s.theme, s.text_color, s.highlight_color) = (theme.theme, theme.text, theme.highlight));
+        }
+        self.y += height + 68.0;
+    }
+
+    fn palettes(&mut self, settings: &Settings) {
+        let current = COLORS.iter().find(|preset| settings.text_color == preset.text && settings.highlight_color == preset.highlight);
+        if !self.select("Preset warna", current.map_or("Warna sendiri", |preset| preset.name), Some((settings.text_color, settings.highlight_color))) {
+            return;
+        }
+        let column = (self.width - VALUES) / 3.0;
+        for (i, preset) in COLORS.iter().enumerate() {
+            let (x, y) = (self.x + VALUES + (i % 3) as f32 * column, self.y + (i / 3) as f32 * 30.0);
+            let active = settings.text_color == preset.text && settings.highlight_color == preset.highlight;
+            self.p.swatch(x, y + 9.0, preset.text, preset.highlight);
+            self.word(preset.name, x + 22.0, y, active);
+            self.edit(Rect::new(x, y, column, 30.0), move |s| (s.text_color, s.highlight_color) = (preset.text, preset.highlight));
+        }
+        self.y += COLORS.len().div_ceil(3) as f32 * 30.0 + 4.0;
+    }
+
+    fn motions(&mut self, settings: &Settings) {
+        let current = ANIMATIONS.iter().find(|preset| preset.is_active(settings));
+        if !self.select("Preset gerak", current.map_or("Buatan sendiri", |preset| preset.name), None) {
+            return;
+        }
+        for preset in ANIMATIONS {
+            self.word(preset.name, self.x + VALUES, self.y, preset.is_active(settings));
+            self.p.label(preset.about, self.x + VALUES + 110.0, self.y + 8.0, 13.0, self.colors.soft);
+            self.edit(Rect::new(self.x + VALUES, self.y, self.width - VALUES, 30.0), move |s| preset.apply(s));
+            self.y += 30.0;
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    thread_local! {
+        /// Setiap teks yang digambar, untuk memeriksa terjemahan.
+        pub static SEEN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    #[test]
+    fn everything_is_translated() {
+        let draw_all = |language| {
+            for (mode, source) in Mode::ALL.iter().zip(Source::ALL.iter().cycle()) {
+                for page in 0..PAGES.len() + STEPS {
+                    let settings = Settings { language, mode: *mode, source: *source, guided: page < PAGES.len(), ..Default::default() };
+                    let mut control = Control::new(800, 4000, 1.0);
+                    for open in [None, Some("Preset warna"), Some("Elemen"), Some("Font"), Some("Preset gerak"), Some("Animasi")] {
+                    control.open = open;
+                    (control.page, control.step) = (page.min(PAGES.len() - 1), page.saturating_sub(PAGES.len()));
+                    control.draw(&View { player: Player::Demo, ..Default::default() }, &settings);
+                    }
+                }
+            }
+            SEEN.with_borrow_mut(std::mem::take)
+        };
+        // Nama diri dan istilah yang memang sama di kedua bahasa
+        let same = ["Zen Maru", "Zen Kaku", "Shippori", "Segoe UI", "Georgia", "Font", "Normal", "Floating", "Cinematic", "Compact", "Utakaze", "Sakura",
+            "Lavender", "Aurora", "Splash", "Neon", "Domino", "Puzzle", "Matcha", "Mint", "Retro", "Music edit", "Hype", "Error 404", "Glitch", "Zoom", "Shake", "Spotify", "YouTube Music", "Indonesia", "English"];
+        let (indonesian, english) = (draw_all(Language::Indonesia), draw_all(Language::English));
+        crate::language::set(Language::Indonesia);
+        for text in english {
+            let plain = text.chars().any(|c| c.is_alphabetic()) && !text.starts_with(|c: char| c.is_ascii_digit());
+            assert!(!plain || same.contains(&text.as_str()) || !indonesian.contains(&text), "belum diterjemahkan: {text}");
+        }
+    }
+
+    #[test]
+    fn every_control_changes_something_or_sends_a_command() {
+        for mode in Mode::ALL {
+            let mut settings = Settings { mode: *mode, ..Default::default() };
+            let mut control = Control::new(800, 4000, 1.0);
+            control.own_fonts = vec!["Font Saya.ttf".into()];
+            let view = View { player: Player::Demo, duration: 60.0, ..Default::default() };
+            for page in 0..PAGES.len() + STEPS {
+            for open in [None, Some("Preset warna"), Some("Elemen"), Some("Font"), Some("Preset gerak"), Some("Animasi")] {
+            control.open = open;
+            settings.guided = page < PAGES.len();
+            (control.page, control.step) = (page.min(PAGES.len() - 1), page.saturating_sub(PAGES.len()));
+            control.draw(&view, &settings);
+            let places: Vec<(f32, f32)> = control.hits.iter().map(|h| (h.area.x + h.area.w * 0.9, h.area.y + h.area.h / 2.0)).collect();
+            assert!(places.len() > 2);
+            for (x, y) in places {
+                assert!(!matches!(control.press(x, y, &mut settings, &view), Outcome::Nothing), "tidak bereaksi di {x},{y}");
+                control.release();
+                settings = Settings { mode: *mode, guided: page < PAGES.len(), ..Default::default() };
+                (control.page, control.step) = (page.min(PAGES.len() - 1), page.saturating_sub(PAGES.len()));
+                control.open = open;
+                control.draw(&view, &settings);
+            }
+            }
+            }
+        }
+    }
+
+    #[test]
+    fn slider_follows_the_pointer() {
+        let mut settings = Settings::default();
+        let mut control = Control::new(800, 4000, 1.0);
+        control.page = 1;
+        control.draw(&View::default(), &settings);
+        let area = control.hits.iter().find(|h| matches!(h.action, Action::Slider { max: 96.0, .. })).unwrap().area;
+        control.press(area.x + 8.0, area.y + 5.0, &mut settings, &View::default());
+        assert_eq!(settings.font_size, 15.0);
+        control.drag(area.x + area.w - 8.0, &mut settings, &View::default());
+        assert_eq!(settings.font_size, 96.0);
+    }
+}

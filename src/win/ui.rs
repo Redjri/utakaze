@@ -1,0 +1,656 @@
+//! Thread utama: jendela kontrol, ikon di dekat jam, dan shortcut keyboard.
+use super::{core::{self, Message, Shared}, wide, Mailbox, Window, MAIN_CLASS};
+use crate::{
+    art::Emblem,
+    control::{Command, Control, Outcome, View, HEIGHT, WIDTH},
+    language::t,
+    text,
+    settings::{Color, Font, Language, Settings, SettingsStore, Theme},
+};
+use std::{cell::RefCell, path::PathBuf, sync::{Arc, Mutex}, time::Instant};
+use windows::{
+    core::{w, PCWSTR},
+    Win32::{
+        Foundation::*,
+        Graphics::{Dwm::*, Gdi::*},
+        Globalization::GetUserDefaultUILanguage,
+        System::{LibraryLoader::GetModuleHandleW, Memory::{GetProcessHeap, HeapCompact, HEAP_FLAGS}},
+        UI::{
+            Controls::Dialogs::*,
+            HiDpi::*,
+            Input::KeyboardAndMouse::*,
+            Shell::*,
+            WindowsAndMessaging::*,
+        },
+    },
+};
+
+pub const VIEW_CHANGED: u32 = WM_APP + 1;
+pub const OPEN: u32 = WM_APP + 2;
+const TRAY: u32 = WM_APP + 3;
+const CONTROL_CLASS: PCWSTR = w!("UtakazeControl");
+const TICK: usize = 1;
+const SAVE: usize = 2;
+const MOVE: usize = 3;
+/// Lama perpindahan dari tampilan lama ke yang baru, dalam detik.
+const BLEND: f32 = 0.16;
+
+/// Pekerjaan yang membuka jendela lain. Dijalankan setelah `App` tidak sedang dipakai.
+enum Later {
+    PickColor { highlight: bool, current: Color },
+    TrayMenu,
+    AddFont,
+}
+
+struct App {
+    main: HWND,
+    control: Option<(HWND, Control)>,
+    settings: Settings,
+    store: SettingsStore,
+    view: View,
+    view_at: Instant,
+    second: i64,
+    shared: Arc<Mutex<Shared>>,
+    mailbox: Mailbox,
+    icon: HICON,
+    icon_theme: Option<Theme>,
+}
+
+/// Gambar terakhir jendela kontrol, dalam bentuk yang dipakai Windows.
+#[derive(Default)]
+struct Surface {
+    width: i32,
+    height: i32,
+    /// Tampilan sebelumnya, hanya ada selama sedang berganti.
+    before: Option<(Vec<u8>, Instant)>,
+}
+
+impl Surface {
+    /// Mencampur sepotong tampilan lama dan baru. `start` = letak potongannya dalam byte.
+    fn mix(&self, new: &[u8], start: usize, out: &mut Vec<u8>) {
+        out.clear();
+        match self.before.as_ref().filter(|(before, _)| before.len() >= start + new.len()) {
+            Some((before, since)) => {
+                let amount = (crate::motion::ease_in_out(since.elapsed().as_secs_f32() / BLEND) * 256.0) as u32;
+                out.extend(before[start..].iter().zip(new).map(|(a, b)| ((*a as u32 * (256 - amount) + *b as u32 * amount) >> 8) as u8));
+            }
+            None => out.extend_from_slice(new),
+        }
+    }
+
+    fn finished(&self) -> bool {
+        self.before.as_ref().is_none_or(|(_, since)| since.elapsed().as_secs_f32() >= BLEND)
+    }
+}
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    static SURFACE: RefCell<Surface> = RefCell::default();
+}
+
+/// Menjalankan sesuatu pada App. Dilewati jika App sedang dipakai oleh pesan lain.
+fn with_app<T>(work: impl FnOnce(&mut App) -> T) -> Option<T> {
+    APP.with(|app| app.try_borrow_mut().ok().and_then(|mut app| app.as_mut().map(work)))
+}
+
+fn folder(name: &str) -> PathBuf {
+    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_else(|| ".".into())).join(name)
+}
+
+fn font_folder() -> PathBuf {
+    folder("Utakaze").join("fonts")
+}
+
+fn own_fonts() -> Vec<String> {
+    let is_font = |name: &String| [".ttf", ".otf", ".ttc"].iter().any(|end| name.to_lowercase().ends_with(end));
+    let files = std::fs::read_dir(font_folder()).into_iter().flatten().flatten();
+    let mut names: Vec<String> = files.filter_map(|file| file.file_name().into_string().ok()).filter(is_font).collect();
+    names.sort();
+    names
+}
+
+/// Hanya nama filenya yang dipakai, jadi fontnya selalu dari folder Utakaze.
+fn apply_font(settings: &Settings) {
+    let name = std::path::Path::new(&settings.own_font).file_name();
+    text::use_own_font(name.filter(|_| settings.font == Font::Own).map(|name| font_folder().join(name)));
+}
+
+/// Menyalin font pilihan ke folder Utakaze dan mengembalikan nama filenya.
+fn add_font(file: &std::path::Path) -> Option<String> {
+    let data = std::fs::read(file).ok()?;
+    let name = file.file_name()?.to_str()?.to_string();
+    if !text::is_font(&data) {
+        return None;
+    }
+    std::fs::create_dir_all(font_folder()).ok()?;
+    let target = font_folder().join(&name);
+    // Font yang sama mungkin sedang dipakai, jadi tidak perlu ditulis ulang
+    if std::fs::read(&target).ok().as_deref() != Some(&data[..]) {
+        std::fs::write(&target, &data).ok()?;
+    }
+    Some(name)
+}
+
+pub unsafe fn run() {
+    let instance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
+    let class = |name, procedure| WNDCLASSW {
+        style: CS_HREDRAW | CS_VREDRAW,
+        lpfnWndProc: Some(procedure),
+        hInstance: instance,
+        lpszClassName: name,
+        hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+        ..Default::default()
+    };
+    RegisterClassW(&class(MAIN_CLASS, main_procedure as _));
+    RegisterClassW(&class(CONTROL_CLASS, control_procedure as _));
+    let main = CreateWindowExW(Default::default(), MAIN_CLASS, w!("Utakaze"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None).expect("jendela utama");
+
+    let data = folder("Utakaze");
+    crate::settings::copy_old_data(&folder("Kangetsu Rust"), &data);
+    let store = SettingsStore::new(&data);
+    let new = store.is_new();
+    let mut settings = store.load(Some(&folder("Kangetsu Desktop Lyrics").join("settings.json")));
+    if new {
+        // Pertama kali: ikuti bahasa Windows dan tampilkan tutorial
+        let indonesian = GetUserDefaultUILanguage() & 0x3ff == 0x21;
+        settings.language = if indonesian { Language::Indonesia } else { Language::English };
+        settings.guided = false;
+    }
+    crate::language::set(settings.language);
+    apply_font(&settings);
+    let (mailbox, receiver) = Mailbox::new();
+    let shared = Arc::new(Mutex::new(Shared::default()));
+    let overlay = core::spawn(receiver, mailbox.clone(), shared.clone(), Window(main.0 as isize), settings.clone(), data.join("lyrics-cache"));
+    let sessions = mailbox.clone();
+    crate::music::session::watch(move |found| sessions.send(Message::Sessions(found)));
+
+    APP.set(Some(App {
+        main, control: None, settings, store, view: View::default(), view_at: Instant::now(), second: -1,
+        shared, mailbox: mailbox.clone(), icon: HICON::default(), icon_theme: None,
+    }));
+    with_app(|app| {
+        app.update_icon();
+        app.open();
+    });
+    let keys = [(1, VK_L), (2, VK_M), (3, VK_OEM_PERIOD), (4, VK_OEM_COMMA)];
+    for (id, key) in keys {
+        // Gagal jika sudah dipakai aplikasi lain. Fitur yang sama tetap ada di jendela kontrol.
+        let _ = RegisterHotKey(Some(main), id, MOD_CONTROL | MOD_ALT, key.0 as u32);
+    }
+
+    let mut message = MSG::default();
+    while GetMessageW(&mut message, None, 0, 0).as_bool() {
+        let _ = TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+
+    with_app(|app| {
+        app.save();
+        let _ = Shell_NotifyIconW(NIM_DELETE, &app.tray());
+    });
+    mailbox.send(Message::Quit);
+    let _ = overlay.join();
+}
+
+impl App {
+    /// Setiap perubahan pengaturan melewati sini: dikirim ke overlay dan disimpan.
+    fn changed(&mut self) {
+        self.settings.clamp();
+        apply_font(&self.settings);
+        self.mailbox.send(Message::Settings(Box::new(self.settings.clone())));
+        // Menggeser slider mengirim banyak perubahan, cukup simpan yang terakhir
+        unsafe { SetTimer(Some(self.main), SAVE, 600, None); }
+        self.update_icon();
+        self.soften();
+        self.redraw(true);
+    }
+
+    fn save(&self) {
+        let _ = self.store.save(&self.settings);
+    }
+
+    fn command(&mut self, command: Command) -> Option<Later> {
+        match command {
+            Command::Quit => unsafe { PostQuitMessage(0) },
+            Command::PickTextColor => return Some(Later::PickColor { highlight: false, current: self.settings.text_color }),
+            Command::PickHighlightColor => return Some(Later::PickColor { highlight: true, current: self.settings.highlight_color }),
+            Command::AddFont => return Some(Later::AddFont),
+            Command::OpenFontFolder => {
+                let folder = font_folder();
+                let _ = std::fs::create_dir_all(&folder);
+                let folder = wide(&folder.to_string_lossy());
+                unsafe { ShellExecuteW(None, w!("open"), PCWSTR(folder.as_ptr()), None, None, SW_SHOWNORMAL) };
+            }
+            other => self.mailbox.send(Message::Command(other)),
+        }
+        None
+    }
+
+    /// Dipanggil sebelum tampilan berubah, supaya perubahannya memudar dan tidak berkedip.
+    fn soften(&self) {
+        let Some((window, control)) = &self.control else { return };
+        if control.is_dragging() || control.is_gliding() {
+            return;
+        }
+        SURFACE.with_borrow_mut(|surface| {
+            let new = control.image().data();
+            let mut now = Vec::with_capacity(new.len());
+            surface.mix(new, 0, &mut now);
+            surface.before = Some((now, Instant::now()));
+        });
+        unsafe { SetTimer(Some(*window), MOVE, 10, None); }
+    }
+
+    /// Satu langkah guliran atau perpindahan tampilan.
+    fn animate(&mut self) {
+        let Some((window, control)) = &mut self.control else { return };
+        let window = *window;
+        let moving = control.glide(0.016);
+        if moving {
+            self.redraw(true);
+        }
+        let done = SURFACE.with_borrow_mut(|surface| {
+            if surface.finished() {
+                surface.before = None;
+            }
+            surface.before.is_none()
+        });
+        unsafe {
+            let _ = InvalidateRect(Some(window), None, false);
+            if done && !moving {
+                let _ = KillTimer(Some(window), MOVE);
+            }
+        }
+    }
+
+    fn nudge(&mut self, step: f32) {
+        self.settings.timing = ((self.settings.timing + step) * 10.0).round() / 10.0;
+        self.changed();
+    }
+
+    fn open(&mut self) {
+        unsafe {
+            if let Some((window, _)) = &self.control {
+                let _ = ShowWindow(*window, SW_RESTORE);
+                let _ = SetForegroundWindow(*window);
+                return;
+            }
+            let scale = GetDpiForSystem() as f32 / 96.0;
+            let mut area = RECT { left: 0, top: 0, right: (WIDTH * scale) as i32, bottom: (HEIGHT * scale) as i32 };
+            let _ = AdjustWindowRectExForDpi(&mut area, WS_OVERLAPPEDWINDOW, false, Default::default(), (scale * 96.0) as u32);
+            let (width, height) = (area.right - area.left, area.bottom - area.top);
+            let (x, y) = ((GetSystemMetrics(SM_CXSCREEN) - width) / 2, (GetSystemMetrics(SM_CYSCREEN) - height) / 3);
+            let Ok(window) = CreateWindowExW(Default::default(), CONTROL_CLASS, w!("Utakaze"), WS_OVERLAPPEDWINDOW, x.max(0), y.max(0), width, height, None, None, None, None) else { return };
+            SendMessageW(window, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(self.icon.0 as isize)));
+            SendMessageW(window, WM_SETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(self.icon.0 as isize)));
+            let mut control = Control::new(1, 1, scale);
+            control.own_fonts = own_fonts();
+            self.control = Some((window, control));
+            self.paint_title_bar();
+            self.resize();
+            // Pemandangan dan jam cukup diperbarui 4 kali per detik
+            SetTimer(Some(window), TICK, 250, None);
+            let _ = ShowWindow(window, SW_SHOW);
+            let _ = SetForegroundWindow(window);
+        }
+    }
+
+    fn resize(&mut self) {
+        if let Some((window, control)) = &mut self.control {
+            let mut area = RECT::default();
+            unsafe {
+                let _ = GetClientRect(*window, &mut area);
+                if area.right > 0 && area.bottom > 0 {
+                    control.resize(area.right as u32, area.bottom as u32, GetDpiForWindow(*window) as f32 / 96.0);
+                }
+            }
+            self.redraw(true);
+        }
+    }
+
+    /// Dipanggil beberapa kali per detik. Menggambar hanya jika jamnya berganti detik.
+    fn tick(&mut self) {
+        let second = (self.view.position + self.view_at.elapsed().as_secs_f64()) as i64;
+        if second != self.second {
+            self.second = second;
+            self.redraw(false);
+        }
+    }
+
+    /// `everything` = seluruh jendela, selain itu hanya bagian lagu di kiri.
+    fn redraw(&mut self, everything: bool) {
+        let Some((window, control)) = &mut self.control else { return };
+        if self.view.playing {
+            // Posisi di `view` diambil beberapa saat lalu, jadi tambahkan waktu yang lewat
+            let passed = self.view_at.elapsed().as_secs_f64();
+            self.view_at = Instant::now();
+            self.view.position += passed;
+            if self.view.duration > 0.0 {
+                self.view.position = self.view.position.min(self.view.duration);
+            }
+        } else {
+            self.view_at = Instant::now();
+        }
+        if everything {
+            control.draw(&self.view, &self.settings);
+        } else {
+            control.draw_player(&self.view, &self.settings);
+        }
+        let image = control.image();
+        SURFACE.with_borrow_mut(|surface| {
+            let size = (image.width() as i32, image.height() as i32);
+            if (surface.width, surface.height) != size {
+                surface.before = None;
+            }
+            (surface.width, surface.height) = size;
+        });
+        unsafe { let _ = InvalidateRect(Some(*window), None, false); }
+    }
+
+    fn view_changed(&mut self) {
+        let mut shared = self.shared.lock().unwrap();
+        self.view = shared.view.clone();
+        self.view_at = Instant::now();
+        let moved = shared.moved.take();
+        drop(shared);
+        if let Some((x, y)) = moved {
+            (self.settings.offset_x, self.settings.offset_y) = (x, y);
+            self.changed();
+        } else {
+            self.soften();
+            self.redraw(true);
+        }
+    }
+
+    fn tray(&self) -> NOTIFYICONDATAW {
+        let mut data = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: self.main,
+            uID: 1,
+            uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
+            uCallbackMessage: TRAY,
+            hIcon: self.icon,
+            ..Default::default()
+        };
+        for (target, letter) in data.szTip.iter_mut().zip("Utakaze".encode_utf16()) {
+            *target = letter;
+        }
+        data
+    }
+
+    /// Judul jendela ikut gelap seperti temanya. Windows versi lama mengabaikan yang tidak dikenalnya.
+    fn paint_title_bar(&self) {
+        let Some((window, _)) = &self.control else { return };
+        let dark = 1u32;
+        let c = crate::presets::panel(self.settings.theme);
+        let color = c.0 as u32 | (c.1 as u32) << 8 | (c.2 as u32) << 16;
+        unsafe {
+            let _ = DwmSetWindowAttribute(*window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const u32 as _, 4);
+            let _ = DwmSetWindowAttribute(*window, DWMWA_CAPTION_COLOR, &color as *const u32 as _, 4);
+        }
+    }
+
+    /// Ikon mengikuti tema: matahari, bebek, kucing, atau bulan.
+    fn update_icon(&mut self) {
+        let theme = self.settings.theme;
+        if self.icon_theme == Some(theme) {
+            return;
+        }
+        let first = self.icon_theme.replace(theme).is_none();
+        self.paint_title_bar();
+        let old = std::mem::replace(&mut self.icon, make_icon(theme));
+        unsafe {
+            let _ = Shell_NotifyIconW(if first { NIM_ADD } else { NIM_MODIFY }, &self.tray());
+            if let Some((window, _)) = &self.control {
+                SendMessageW(*window, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(self.icon.0 as isize)));
+                SendMessageW(*window, WM_SETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(self.icon.0 as isize)));
+            }
+            if !old.is_invalid() {
+                let _ = DestroyIcon(old);
+            }
+        }
+    }
+
+    fn mouse(&mut self, message: u32, x: f32, y: f32) -> Option<Later> {
+        let (window, control) = self.control.as_mut()?;
+        let outcome = match message {
+            WM_LBUTTONDOWN => {
+                unsafe { SetCapture(*window); }
+                control.press(x, y, &mut self.settings, &self.view)
+            }
+            WM_LBUTTONUP => {
+                unsafe { let _ = ReleaseCapture(); }
+                control.release();
+                Outcome::Nothing
+            }
+            _ if control.is_dragging() => control.drag(x, &mut self.settings, &self.view),
+            _ => {
+                if control.hover(x, y) {
+                    self.soften();
+                    self.redraw(true);
+                }
+                return None;
+            }
+        };
+        match outcome {
+            Outcome::Changed => self.changed(),
+            Outcome::Command(command) => return self.command(command),
+            Outcome::Page => {
+                self.soften();
+                self.redraw(true);
+            }
+            Outcome::Nothing => {}
+        }
+        None
+    }
+}
+
+fn make_icon(theme: Theme) -> HICON {
+    let size = 32;
+    let mut emblem = Emblem::new(theme, size);
+    let image = emblem.image(1.0).0;
+    // Ikon Windows memakai urutan warna biru, hijau, merah tanpa premultiply
+    let pixels: Vec<u8> = image.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.blue(), c.green(), c.red(), c.alpha()] }).collect();
+    unsafe {
+        let color = CreateBitmap(size as i32, size as i32, 1, 32, Some(pixels.as_ptr() as _));
+        let mask = CreateBitmap(size as i32, size as i32, 1, 1, Some([0u8; 128].as_ptr() as _));
+        let icon = CreateIconIndirect(&ICONINFO { fIcon: true.into(), xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color }).unwrap_or_default();
+        let _ = DeleteObject(color.into());
+        let _ = DeleteObject(mask.into());
+        icon
+    }
+}
+
+/// Dijalankan di luar with_app, karena jendela dialog memproses pesan lain selama terbuka.
+unsafe fn run_later(later: Later) {
+    match later {
+        Later::PickColor { highlight, current } => {
+            let owner = with_app(|app| app.control.as_ref().map(|c| c.0)).flatten().unwrap_or_default();
+            let mut custom = [COLORREF(0x00ffffff); 16];
+            let mut dialog = CHOOSECOLORW {
+                lStructSize: size_of::<CHOOSECOLORW>() as u32,
+                hwndOwner: owner,
+                rgbResult: COLORREF(current.0 as u32 | (current.1 as u32) << 8 | (current.2 as u32) << 16),
+                lpCustColors: custom.as_mut_ptr(),
+                Flags: CC_FULLOPEN | CC_RGBINIT,
+                ..Default::default()
+            };
+            if ChooseColorW(&mut dialog).as_bool() {
+                let value = dialog.rgbResult.0;
+                let color = Color(value as u8, (value >> 8) as u8, (value >> 16) as u8);
+                with_app(|app| {
+                    if highlight { app.settings.highlight_color = color } else { app.settings.text_color = color }
+                    app.changed();
+                });
+            }
+        }
+        Later::AddFont => {
+            let owner = with_app(|app| app.control.as_ref().map(|c| c.0)).flatten().unwrap_or_default();
+            let mut file = [0u16; 1024];
+            let title = wide(t("Pilih file font"));
+            let filter = wide("Font (*.ttf, *.otf, *.ttc)\0*.ttf;*.otf;*.ttc\0");
+            let mut dialog = OPENFILENAMEW {
+                lStructSize: size_of::<OPENFILENAMEW>() as u32,
+                hwndOwner: owner,
+                lpstrFilter: PCWSTR(filter.as_ptr()),
+                lpstrFile: windows::core::PWSTR(file.as_mut_ptr()),
+                nMaxFile: file.len() as u32,
+                lpstrTitle: PCWSTR(title.as_ptr()),
+                Flags: OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY,
+                ..Default::default()
+            };
+            if !GetOpenFileNameW(&mut dialog).as_bool() {
+                return;
+            }
+            let length = file.iter().position(|c| *c == 0).unwrap_or(file.len());
+            let Some(name) = add_font(std::path::Path::new(&String::from_utf16_lossy(&file[..length]))) else {
+                let message = wide(t("File ini bukan font yang bisa dibaca."));
+                MessageBoxW(Some(owner), PCWSTR(message.as_ptr()), w!("Utakaze"), MB_ICONWARNING);
+                return;
+            };
+            with_app(|app| {
+                (app.settings.font, app.settings.own_font) = (Font::Own, name);
+                if let Some((_, control)) = &mut app.control {
+                    control.own_fonts = own_fonts();
+                }
+                app.changed();
+            });
+        }
+        Later::TrayMenu => {
+            let Some((main, visible)) = with_app(|app| (app.main, app.view.visible)) else { return };
+            let Ok(menu) = CreatePopupMenu() else { return };
+            let items = [(1, "Buka pengaturan"), (2, if visible { "Sembunyikan lirik" } else { "Tampilkan lirik" }), (3, "Geser lirik"), (0, ""), (4, "Keluar")];
+            for (id, label) in items {
+                let label = wide(t(label));
+                let _ = AppendMenuW(menu, if id == 0 { MF_SEPARATOR } else { MF_STRING }, id, PCWSTR(label.as_ptr()));
+            }
+            let mut cursor = POINT::default();
+            let _ = GetCursorPos(&mut cursor);
+            let _ = SetForegroundWindow(main); // Supaya menu tertutup saat klik di tempat lain
+            let chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, cursor.x, cursor.y, None, main, None);
+            let _ = DestroyMenu(menu);
+            with_app(|app| match chosen.0 {
+                1 => app.open(),
+                2 => app.mailbox.send(Message::Command(Command::ToggleVisible)),
+                3 => app.mailbox.send(Message::Command(Command::ToggleEditing)),
+                4 => PostQuitMessage(0),
+                _ => {}
+            });
+        }
+    }
+}
+
+unsafe extern "system" fn main_procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match message {
+        VIEW_CHANGED => { with_app(App::view_changed); }
+        OPEN => { with_app(App::open); }
+        WM_TIMER if w.0 == SAVE => {
+            let _ = KillTimer(Some(window), SAVE);
+            with_app(|app| app.save());
+        }
+        WM_HOTKEY => {
+            with_app(|app| match w.0 {
+                1 => app.mailbox.send(Message::Command(Command::ToggleVisible)),
+                2 => app.mailbox.send(Message::Command(Command::ToggleEditing)),
+                3 => app.nudge(0.1),
+                4 => app.nudge(-0.1),
+                _ => {}
+            });
+        }
+        TRAY => match l.0 as u32 {
+            WM_LBUTTONUP => { with_app(App::open); }
+            WM_RBUTTONUP => run_later(Later::TrayMenu),
+            _ => {}
+        },
+        WM_CLOSE => PostQuitMessage(0),
+        WM_ENDSESSION => { with_app(|app| app.save()); }
+        _ => return DefWindowProcW(window, message, w, l),
+    }
+    LRESULT(0)
+}
+
+unsafe extern "system" fn control_procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let point = || ((l.0 & 0xffff) as i16 as f32, (l.0 >> 16 & 0xffff) as i16 as f32);
+    match message {
+        WM_PAINT => {
+            let mut area = PAINTSTRUCT::default();
+            let screen = BeginPaint(window, &mut area);
+            with_app(|app| {
+                let Some((_, control)) = &app.control else { return };
+                let image = control.image();
+                let width = image.width();
+                // Urutan warnanya merah, hijau, biru. Windows bisa membacanya langsung tanpa disalin.
+                let draw = |pixels: &[u8], top: u32| {
+                    let rows = pixels.len() as u32 / (width * 4);
+                    let info = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: width as i32, biHeight: -(rows as i32), biPlanes: 1, biBitCount: 32, biCompression: BI_BITFIELDS.0, ..Default::default() };
+                    let masks = [0x0000ffu32, 0x00ff00, 0xff0000];
+                    let mut header = [0u32; (size_of::<BITMAPINFOHEADER>() + 12) / 4];
+                    std::ptr::copy_nonoverlapping(&info as *const _ as *const u32, header.as_mut_ptr(), size_of::<BITMAPINFOHEADER>() / 4);
+                    header[size_of::<BITMAPINFOHEADER>() / 4..].copy_from_slice(&masks);
+                    SetDIBitsToDevice(screen, 0, top as i32, width, rows, 0, 0, 0, rows, pixels.as_ptr() as _, header.as_ptr() as _, DIB_RGB_COLORS);
+                };
+                SURFACE.with_borrow(|surface| {
+                    if surface.finished() {
+                        return draw(image.data(), 0);
+                    }
+                    // Dicampur per potongan 64 baris, supaya tidak perlu salinan seukuran jendela
+                    let strip = (width * 4 * 64) as usize;
+                    let mut mixed = Vec::with_capacity(strip);
+                    for (i, new) in image.data().chunks(strip).enumerate() {
+                        surface.mix(new, i * strip, &mut mixed);
+                        draw(&mixed, i as u32 * 64);
+                    }
+                });
+            });
+            let _ = EndPaint(window, &area);
+        }
+        WM_ERASEBKGND => return LRESULT(1),
+        WM_SIZE => { with_app(App::resize); }
+        WM_DPICHANGED => {
+            let area = &*(l.0 as *const RECT);
+            let _ = SetWindowPos(window, None, area.left, area.top, area.right - area.left, area.bottom - area.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            with_app(App::resize);
+        }
+        WM_GETMINMAXINFO => {
+            let scale = GetDpiForWindow(window).max(96) as f32 / 96.0;
+            (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: (780.0 * scale) as i32, y: (480.0 * scale) as i32 };
+        }
+        WM_TIMER if w.0 == MOVE => { with_app(App::animate); }
+        WM_TIMER => {
+            if !IsIconic(window).as_bool() {
+                with_app(|app| if app.view.playing { app.tick() });
+            }
+        }
+        WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSEMOVE => {
+            let (x, y) = point();
+            if let Some(later) = with_app(|app| app.mouse(message, x, y)).flatten() {
+                run_later(later);
+            }
+        }
+        WM_MOUSEWHEEL => {
+            let steps = (w.0 >> 16) as i16 as f32 / 120.0;
+            with_app(|app| {
+                if let Some((_, control)) = &mut app.control {
+                    control.wheel(steps);
+                    SetTimer(Some(window), MOVE, 10, None);
+                }
+            });
+        }
+        WM_SETCURSOR if (l.0 & 0xffff) as u32 == HTCLIENT => {
+            let hand = with_app(|app| app.control.as_ref().is_some_and(|c| c.1.is_hovering())).unwrap_or(false);
+            SetCursor(LoadCursorW(None, if hand { IDC_HAND } else { IDC_ARROW }).ok());
+            return LRESULT(1);
+        }
+        WM_DESTROY => {
+            // Menutup jendela melepas seluruh memorinya. Lirik tetap berjalan.
+            with_app(|app| app.control = None);
+            SURFACE.set(Surface::default());
+            // Kembalikan sisa memori yang sudah kosong ke Windows
+            if let Ok(heap) = GetProcessHeap() {
+                HeapCompact(heap, HEAP_FLAGS(0));
+            }
+        }
+        _ => return DefWindowProcW(window, message, w, l),
+    }
+    LRESULT(0)
+}
