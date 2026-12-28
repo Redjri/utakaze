@@ -212,8 +212,30 @@ pub unsafe fn run(kind: Kind) {
     let (mailbox, receiver) = Mailbox::new();
     let shared = Arc::new(Mutex::new(Shared::default()));
     let overlay = core::spawn(receiver, mailbox.clone(), shared.clone(), Window(main.0 as isize), settings.clone(), data.join("lyrics-cache"), kind.parts);
+    // Hanya di versi uji: lagu tiruan dari berkas WAV 16 kHz, diputar dua kali
+    #[cfg(feature = "photo")]
+    if let Some(file) = std::env::var_os("UTAKAZE_SONG") {
+        let mailbox = mailbox.clone();
+        std::thread::spawn(move || {
+            let sound: Vec<f32> = std::fs::read(file).unwrap()[44..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
+            for _ in 0..2 {
+                let start = std::time::Instant::now();
+                let session = crate::music::Session { app: std::env::var("UTAKAZE_APP").unwrap_or("Chrome".into()), title: "Lagu tanpa lirik".into(), artist: "Uji".into(), playing: true, position: 0.0, duration: sound.len() as f64 / 16000.0, updated_at: super::unix_ms() as i64, ..Default::default() };
+                mailbox.send(Message::Sessions(vec![session]));
+                for (n, part) in sound.chunks(4000).enumerate() {
+                    std::thread::sleep(std::time::Duration::from_secs_f64((n + 1) as f64 * 0.25).saturating_sub(start.elapsed()));
+                    mailbox.send(Message::Heard(crate::music::loopback::Heard::Sound(part.to_vec())));
+                }
+            }
+        });
+    }
     let sessions = mailbox.clone();
-    crate::music::session::watch(move |found| sessions.send(Message::Sessions(found)));
+    crate::music::session::watch(move |found| {
+        if cfg!(feature = "photo") && std::env::var_os("UTAKAZE_SONG").is_some() {
+            return;
+        }
+        sessions.send(Message::Sessions(found));
+    });
 
     update::allow(settings.updates);
     update::watch(kind.file, Window(main.0 as isize));

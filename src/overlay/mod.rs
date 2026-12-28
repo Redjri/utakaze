@@ -9,6 +9,7 @@ mod liquid;
 mod playful;
 mod scatter;
 mod scenes;
+mod signs;
 mod single;
 mod toon;
 mod water;
@@ -349,6 +350,7 @@ pub struct Overlay {
     around: around::Around,
     playful: playful::Playful,
     scenes: scenes::Scenes,
+    signs: signs::Signs,
     single: single::Single,
     lines: lines::LinesView,
     intro: intro::Intro,
@@ -369,6 +371,7 @@ impl Default for Overlay {
             around: Default::default(),
             playful: Default::default(),
             scenes: Default::default(),
+            signs: Default::default(),
             single: Default::default(),
             lines: Default::default(),
             intro: Default::default(),
@@ -393,6 +396,7 @@ impl Overlay {
         self.around = Default::default();
         self.playful = Default::default();
         self.scenes = Default::default();
+        self.signs = Default::default();
         self.single = Default::default();
         self.lines.clear();
         self.decor.clear();
@@ -431,7 +435,7 @@ impl Overlay {
         let plain = Settings::default();
         (appearance.camera, appearance.mirror, appearance.person, appearance.dim) = (plain.camera, plain.mirror, plain.person, plain.dim);
         (appearance.filter, appearance.filter_amount, appearance.backdrop, appearance.camera_on_top) = (plain.filter, plain.filter_amount, plain.backdrop, plain.camera_on_top);
-        appearance.cutout = plain.cutout;
+        (appearance.cutout, appearance.ai_lyrics) = (plain.cutout, plain.ai_lyrics);
         appearance.reset_grade();
         appearance.blur = plain.blur;
         (appearance.hat, appearance.glasses, appearance.extra) = (plain.hat, plain.glasses, plain.extra);
@@ -468,6 +472,8 @@ impl Overlay {
             self.playful.draw(frame, &self.song, &camera, &mut self.fonts, &mut self.canvas, sink);
         } else if matches!(frame.settings.effect, Effect::Drama | Effect::Tape | Effect::Balloons | Effect::Constellation) {
             self.scenes.draw(frame, &self.song, &camera, &mut self.fonts, &mut self.canvas, sink);
+        } else if matches!(frame.settings.effect, Effect::Game | Effect::Neon | Effect::Echo) {
+            self.signs.draw(frame, &self.song, &camera, &mut self.fonts, &mut self.canvas, sink);
         } else if frame.settings.effect != Effect::Off {
             self.around.draw(frame, &self.song, &camera, &mut self.fonts, &mut self.canvas, sink);
         } else if mode == Mode::Scatter {

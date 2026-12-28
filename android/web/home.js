@@ -6,12 +6,11 @@ const $ = id => document.getElementById(id);
 const make = (tag, values = {}, parent) => { const made = Object.assign(document.createElement(tag), values); parent?.append(made); return made; };
 
 /** Yang baru di versi ini. Tampil sekali sesudah aplikasinya diperbarui. */
-const NEWS = '0.23.0';
+const NEWS = '0.24.0';
 const news = () => [
-  [t('Efek Drama', 'Drama effect'), t('Judul besar seperti film lawas, dengan sorot lampu dan kelopak bunga.', 'Big titles like an old movie, with spotlights and flower petals.')],
-  [t('Efek Pita peringatan', 'Caution tape effect'), t('Lirik berjalan di pita yang melintang di depan dan belakang Anda.', 'Lyrics run along tapes in front of you and behind you.')],
-  [t('Efek Ikatan balon', 'Balloon bunch effect'), t('Setiap kata menjadi balon yang talinya Anda pegang.', 'Every word becomes a balloon on a string you hold.')],
-  [t('Efek Rasi bintang', 'Constellation effect'), t('Kata menjadi bintang yang tersambung di atas kepala.', 'Words become stars that connect above your head.')],
+  [t('Efek Mode game', 'Game mode effect'), t('Wajah dibidik, bar darah berkurang setiap kata, dan kata menghantam layar.', 'Your face is targeted, health drops with every word, and words slam into the screen.')],
+  [t('Efek Papan neon', 'Neon sign effect'), t('Lampu neon di dinding belakang yang menyala kata demi kata.', 'Neon lights on the wall behind you that turn on word by word.')],
+  [t('Efek Gema', 'Echo effect'), t('Kata besar yang garis luarnya menggema di belakang Anda.', 'Big words whose outlines echo behind you.')],
 ];
 
 let home = false;

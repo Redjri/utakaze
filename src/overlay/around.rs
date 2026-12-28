@@ -508,7 +508,7 @@ mod tests {
                     if key & FRONT != 0 { front += 1 } else if key & BACK != 0 { back += 1 } else { panic!("nomor {key} tidak jelas letaknya") }
                 });
             }
-            assert!(back > 100 || matches!(effect, Effect::Chat | Effect::Rain | Effect::Thought), "{effect:?}");
+            assert!(back > 100 || matches!(effect, Effect::Chat | Effect::Rain | Effect::Thought | Effect::Neon), "{effect:?}");
             // Di Hiperruang, sebagian besar kata keluar lewat pinggir sebelum sampai di depan
             if effect != Effect::Warp {
                 assert_eq!(front > 20, !matches!(effect, Effect::Burst | Effect::Wall | Effect::Wings | Effect::Balloons), "{effect:?}");

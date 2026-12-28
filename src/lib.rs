@@ -1,5 +1,7 @@
 //! Utakaze: bagian yang tidak bergantung pada Windows.
 //! Semuanya bisa diuji tanpa membuka jendela.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ai;
 pub mod art;
 pub mod canvas;
 pub mod collage;

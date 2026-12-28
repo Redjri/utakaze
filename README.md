@@ -64,6 +64,16 @@ Four themes change the settings window, its colors and its icon: **Relax**, **Du
 
 ![Changing the theme, element, motion and font in Utakaze](docs/images/settings-en.gif)
 
+### AI lyrics (beta)
+
+For songs that have no lyrics on LRCLIB. Turn it on in the **Song** page of the settings, in Utakaze or Utakaze Camera on Windows.
+
+1. The first time you turn it on, its model is downloaded once (about 57 MB).
+2. Play the song. AI listens to it on your computer and writes down the words with their times.
+3. Play the song again, and the lyrics appear in sync. They are saved, so next time they are there from the start.
+
+It can mishear words, especially with loud music, fast singing or many voices, and it also hears other sounds playing on your computer. It uses more memory and processor power while it listens, and is off unless you turn it on. **Songs in the Spotify app are not listened to**, because [Spotify does not allow](https://developer.spotify.com/policy) its content to be put into an AI model. Lyrics AI already wrote for a song still show in Spotify. Other music services have their own terms, so check the one you use.
+
 ### And the rest
 
 - An intro with the song title before the lyrics start
@@ -79,7 +89,7 @@ The same lyrics, shown in your webcam picture. `Utakaze-Camera.exe` is a separat
 ![The Camera page in the Utakaze Camera settings](docs/images/camera-en.png)
 
 - **Finds people** in the picture and arranges the lyrics to fit: **around you**, **behind you** or **in front**
-- **Seventeen camera effects** that move with you, with words appearing as they are sung:
+- **Twenty camera effects** that move with you, with words appearing as they are sung:
   - **Ring:** the lyrics circle your body, in front of you and then behind you
   - **Halo:** a small circle above your head
   - **Spiral:** a ribbon of lyrics winds upwards around you
@@ -97,6 +107,9 @@ The same lyrics, shown in your webcam picture. `Utakaze-Camera.exe` is a separat
   - **Caution tape:** lyrics run along tapes that cross in front of you and behind you
   - **Balloon bunch:** every word becomes a balloon on a string you hold
   - **Constellation:** words become stars that connect above your head
+  - **Game mode:** your face is targeted, a health bar drops with every word, and words slam into the screen
+  - **Neon sign:** a sign on the wall behind you whose words flicker on as they are sung
+  - **Echo:** big words whose outlines echo upwards behind you
 - **Photos and videos** like a normal camera, with a 3 or 10 second countdown. Videos are MP4 with the song, and your microphone if you want it
 - **Frames, stickers and collages.** Twelve frames, six sticker sets, and a photo booth that takes up to nine photos and joins them into one picture
 - **Photo and video editor.** Choose **Edit photos and videos** on the Camera page. It opens in your browser, and your files stay on your computer
@@ -163,7 +176,7 @@ The camera app is still new, so it hasn't been tried with many webcams yet. If y
 - No account and no sign-in.
 - The title, artist, album and length of the song are sent to [LRCLIB](https://lrclib.net) to find lyrics.
 - If automatic updates are on, the app asks GitHub for the latest version every few hours. Nothing about you or your music is sent.
-- Your computer's sound is only analysed live to find the beat. It is never recorded or sent. The one exception is Utakaze Camera while you record a video: the sound is then saved in that video, on your computer. The microphone is only used if you choose it.
+- Your computer's sound is only analysed live to find the beat. It is never sent. If you turn on AI lyrics, songs without lyrics are also turned into text on your computer: only the text is saved, in `%APPDATA%\Utakaze AI`, and the sound is dropped right after. The one time sound is saved is while you record a video in Utakaze Camera, in that video, on your computer. The microphone is only used if you choose it.
 - Settings and saved lyrics stay in `%APPDATA%\Utakaze` on your computer (`%APPDATA%\Utakaze Camera` for the camera app).
 - If an app stops because of an error, a short note about where it happened is saved in `crash.txt` in the same folder. It is never sent by itself.
 - Utakaze Camera processes the camera picture on your computer only. Photos and videos are saved when you press the button, and never sent. Other apps only see the picture if you install the virtual camera and choose it there.
@@ -252,7 +265,7 @@ To publish a new version:
 
 1. Raise `version` in `Cargo.toml` and build all the apps.
 2. Push the code. The iPhone version is updated from `docs/camera/` by itself.
-3. Create a release with the tag `v` and the version, for example `v0.23.0`, and attach these files with exactly these names: `Utakaze.exe`, `Utakaze-Camera.exe` and `Utakaze-Camera.apk`. The installed apps pick it up within a few hours.
+3. Create a release with the tag `v` and the version, for example `v0.24.0`, and attach these files with exactly these names: `Utakaze.exe`, `Utakaze-Camera.exe` and `Utakaze-Camera.apk`. The installed apps pick it up within a few hours.
 
 Everything outside `src/win/` is independent of Windows, so it can be tested without opening a window:
 
@@ -273,6 +286,7 @@ To add a color preset, add a line to `COLORS` in `src/presets.rs`, such as `colo
 | `src/language.rs` | Indonesian and English texts |
 | `src/presets.rs` | Themes, color presets and motion presets |
 | `src/lyrics/` | Finds, matches and reads lyrics from LRCLIB |
+| `src/ai/`, `src/win/ai.rs` | AI lyrics: runs the Whisper model and turns speech into timed lines |
 | `src/music/` | Reads Spotify and browsers, works out the song position, detects beats |
 | `src/motion.rs` | The shape of every animation, including the 3D projection |
 | `src/text.rs`, `src/canvas.rs` | Turns text into images and combines them |
@@ -300,5 +314,6 @@ Code comments are in Indonesian.
 
 - Lyrics come from [LRCLIB](https://lrclib.net), a community-run library.
 - People and faces are recognized with [MediaPipe](https://github.com/google-ai-edge/mediapipe) Selfie Segmentation, Face Detection and Face Mesh by Google (Apache 2.0, see `assets/models`).
+- AI lyrics use the [Whisper](https://github.com/openai/whisper) base model by OpenAI (MIT), in the format of [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT). It is downloaded from Hugging Face and is not part of this repository.
 - The built-in fonts are openly licensed. Their licences are in `assets/fonts`.
 - Utakaze is not affiliated with Spotify, YouTube or LRCLIB.

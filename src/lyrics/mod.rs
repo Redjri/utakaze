@@ -38,6 +38,8 @@ pub enum Status {
     Near,
     Plain,
     Instrumental,
+    /// Ditulis oleh Lirik AI dari suaranya.
+    Ai,
     Missing,
     Error,
 }

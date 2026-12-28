@@ -1,10 +1,11 @@
 //! Thread overlay: mengikuti lagu, meminta lirik, dan menggambar lirik di layar.
 //! Terpisah dari jendela kontrol, jadi lirik tetap mulus saat jendela itu digeser.
-use super::{album, bridge::{self, Bridge}, camera, http, layers::{Layer, Layers}, recorder, screen::{self, Display, Pointer}, ui, unix_ms, Mailbox, Parts, Window};
+use super::{ai, album, bridge::{self, Bridge}, camera, http, layers::{Layer, Layers}, recorder, screen::{self, Display, Pointer}, ui, unix_ms, Mailbox, Parts, Window};
 use crate::{
+    ai::{file_name, Hearing, Job},
     canvas::{Affine, Canvas, Draw},
     collage::{self, compose, layout},
-    control::{Command, Player, View, Sharing},
+    control::{Ai, Command, Player, View, Sharing},
     language::t,
     lyrics::{matching::from_browser, service::LyricsService, Lyrics, Status, Track},
     music::{self, demo, demo::DemoPlayer, loopback, position::PositionEstimator, Session},
@@ -22,6 +23,7 @@ use crate::{
 use std::{
     cell::RefCell,
     path::PathBuf,
+    sync::mpsc::Sender,
     sync::{atomic::{AtomicBool, Ordering}, mpsc::{channel, sync_channel, Receiver, SyncSender}, Arc, Mutex},
     time::Instant,
 };
@@ -39,6 +41,7 @@ pub enum Message {
     Sessions(Vec<Session>),
     Lyrics(String, Result<Lyrics, String>),
     Heard(loopback::Heard),
+    Ai(ai::Report),
     Camera(camera::Report),
     /// Tombol di jendela kamera ditekan.
     Press(Button),
@@ -162,7 +165,23 @@ const NEWS_TIME: f64 = 4.0;
 /// Tombol menghilang setelah mouse diam selama ini, dalam milidetik.
 const BUTTONS_TIME: f64 = 2500.0;
 
+/// Satu lagu yang sedang atau baru saja didengarkan Lirik AI.
+struct Study {
+    key: String,
+    file: PathBuf,
+    hearing: Hearing,
+}
+
+/// Jeda sebelum mencoba mengunduh model lagi.
+const RETRY_MODEL: f64 = 300.0;
+/// Rekaman yang lebih panjang biasanya siaran atau campuran, bukan satu lagu.
+const LONGEST: f64 = 900.0;
+
 pub struct Core {
+    /// Lagu yang didengarkan Lirik AI. Yang terakhir adalah lagu yang sekarang.
+    studies: Vec<Study>,
+    ai_worker: Option<Sender<(String, Job)>>,
+    ai_retry: f64,
     studio: Option<Studio>,
     mailbox: Mailbox,
     shared: Arc<Mutex<Shared>>,
@@ -210,6 +229,9 @@ pub struct Core {
 pub fn spawn(receiver: Receiver<Message>, mailbox: Mailbox, shared: Arc<Mutex<Shared>>, ui: Window, settings: Settings, cache: PathBuf, parts: Option<Parts>) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut core = Core {
+            studies: Vec::new(),
+            ai_worker: None,
+            ai_retry: 0.0,
             studio: None,
             mailbox, shared, ui, cache,
             drawn: settings.clone(),
@@ -307,6 +329,7 @@ impl Core {
             let events = EDIT_EVENTS.with_borrow_mut(std::mem::take);
             events.into_iter().for_each(|event| self.edit(event));
             self.look_up_lyrics();
+            self.study();
 
             let now = self.now();
             if now - self.measured > 2.0 {
@@ -466,6 +489,14 @@ impl Core {
                     self.overlay.hit(strength);
                 }
             }
+            Message::Heard(loopback::Heard::Sound(sound)) => {
+                let position = self.position();
+                let key = self.study_key();
+                if let Some(study) = self.studies.last_mut().filter(|study| study.key == key && self.view.playing && self.view.player != Player::Spotify) {
+                    study.hearing.push(&sound, position);
+                }
+            }
+            Message::Ai(report) => self.learn(report),
             Message::Heard(loopback::Heard::Working(working)) => {
                 self.view.beat_error = !working;
                 self.publish();
@@ -555,7 +586,7 @@ impl Core {
                 if !self.track_key.is_empty() || self.view.status != Status::Idle {
                     self.track_key.clear();
                     self.lookup = None;
-                    self.view = View { visible: self.view.visible, editing: self.view.editing, beat_error: self.view.beat_error, camera: self.view.camera, cameras: std::mem::take(&mut self.view.cameras), recording: self.view.recording, sharing: self.view.sharing, ..View::default() };
+                    self.view = View { visible: self.view.visible, editing: self.view.editing, beat_error: self.view.beat_error, camera: self.view.camera, cameras: std::mem::take(&mut self.view.cameras), recording: self.view.recording, sharing: self.view.sharing, ai: self.view.ai, ..View::default() };
                     self.set_song(Vec::new());
                 }
             }
@@ -605,9 +636,107 @@ impl Core {
         self.searched = session.duration;
         let track = Track { title: session.title.clone(), artist: session.artist.clone(), album: session.album.clone(), duration: session.duration };
         let track = if session.is_web() { from_browser(track) } else { track };
-        let service = LyricsService { cache_folder: self.cache.clone(), fetch: http::fetch };
+        let service = LyricsService { cache_folder: self.cache.clone(), fetch: if cfg!(feature = "photo") { |_| Ok((404, Vec::new())) } else { http::fetch } };
         let (mailbox, key) = (self.mailbox.clone(), format!("{}\n{}", self.track_key, self.searched));
         std::thread::spawn(move || mailbox.send(Message::Lyrics(key, service.find(&track))));
+    }
+
+    fn study_key(&self) -> String {
+        format!("{}\n{}", self.track_key, self.searched)
+    }
+
+    /// Folder bersama untuk Utakaze dan Utakaze Camera, supaya modelnya cukup diunduh sekali.
+    fn ai_folder(&self) -> PathBuf {
+        self.cache.parent().and_then(|data| data.parent()).unwrap_or(&self.cache).join("Utakaze AI")
+    }
+
+    /// Lirik AI: menentukan lagu yang didengarkan, dan mengirim suaranya untuk diolah.
+    fn study(&mut self) {
+        let mut state = self.view.ai;
+        let mut wants_sound = false;
+        if !self.settings.ai_lyrics {
+            state = Ai::Waiting;
+            self.studies.clear();
+            (self.ai_worker, self.ai_retry) = (None, 0.0);
+        } else if !ai::has_model(&self.ai_folder()) {
+            if state != Ai::Downloading && self.now() >= self.ai_retry {
+                state = Ai::Downloading;
+                ai::download(self.ai_folder(), self.mailbox.clone());
+            }
+        } else {
+            let key = self.study_key();
+            let fits = self.lookup.is_none() && matches!(self.view.status, Status::Missing | Status::Plain | Status::Ai) && (20.0..LONGEST).contains(&self.view.duration);
+            if fits && self.studies.last().is_none_or(|study| study.key != key) {
+                self.studies.iter_mut().for_each(|study| study.hearing.close());
+                let track = Track { title: self.view.title.clone(), artist: self.view.artist.clone(), album: String::new(), duration: self.view.duration };
+                let file = self.ai_folder().join("lyrics").join(file_name(&track));
+                let hearing = Hearing::new(self.view.duration, ai::load(&file));
+                if !hearing.notes.lines.is_empty() {
+                    self.view.status = Status::Ai;
+                    self.set_song(hearing.notes.lines.clone());
+                }
+                self.studies.push(Study { key: key.clone(), file, hearing });
+            }
+            let position = self.position();
+            let playing = self.view.playing;
+            state = Ai::Waiting;
+            let mut lines = None;
+            if let Some(study) = self.studies.last_mut() {
+                if fits && study.key == key {
+                    if !playing {
+                        study.hearing.close();
+                    }
+                    let done = study.hearing.is_done();
+                    // Spotify melarang isinya dimasukkan ke model AI, jadi hanya lirik yang sudah ada yang dipakai
+                    let banned = self.view.player == Player::Spotify;
+                    wants_sound = playing && !done && !banned;
+                    state = if done { Ai::Done } else if banned { Ai::Banned } else { Ai::Listening((study.hearing.share() * 100.0) as u8) };
+                    if study.hearing.take_fresh(position) {
+                        lines = Some(study.hearing.notes.lines.clone());
+                    }
+                } else {
+                    study.hearing.close();
+                }
+            }
+            if let Some(lines) = lines {
+                self.view.status = Status::Ai;
+                self.set_song(lines);
+            }
+            // Sisa lagu sebelumnya tetap diselesaikan dulu
+            let folder = self.ai_folder();
+            for study in &mut self.studies {
+                if let Some(job) = study.hearing.next() {
+                    let worker = self.ai_worker.get_or_insert_with(|| ai::worker(folder.clone(), self.mailbox.clone()));
+                    let _ = worker.send((study.key.clone(), job));
+                }
+            }
+            let count = self.studies.len();
+            if count > 3 {
+                self.studies.drain(..count - 3);
+            }
+        }
+        loopback::SOUND.store(wants_sound, Ordering::Relaxed);
+        if state != self.view.ai {
+            self.view.ai = state;
+            self.publish();
+        }
+    }
+
+    fn learn(&mut self, report: ai::Report) {
+        match report {
+            ai::Report::Model(ready) => {
+                self.view.ai = if ready { Ai::Waiting } else { Ai::Failed };
+                self.ai_retry = self.now() + RETRY_MODEL;
+                self.publish();
+            }
+            ai::Report::Broken => (self.ai_worker, self.ai_retry) = (None, self.now() + RETRY_MODEL),
+            ai::Report::Heard(key, job, heard) => {
+                if let Some(study) = self.studies.iter_mut().find(|study| study.key == key) {
+                    study.hearing.answer(&job, heard);
+                    ai::save(&study.file, &study.hearing.notes);
+                }
+            }
+        }
     }
 
     fn set_song(&mut self, lines: Vec<crate::lyrics::Line>) {
@@ -652,7 +781,7 @@ impl Core {
             self.overlay.clear();
             self.layers.clear();
         }
-        self.listen(self.awake && self.settings.beat);
+        self.listen((self.awake && self.settings.beat) || loopback::SOUND.load(Ordering::Relaxed));
         self.settings.opacity / 100.0 * crate::motion::ease_in_out(self.shown)
     }
 

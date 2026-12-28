@@ -64,6 +64,16 @@ Empat tema mengubah jendela pengaturan, warna, dan ikonnya: **Santai**, **Bebek*
 
 ![Mengganti tema, elemen, gerakan, dan font di Utakaze](docs/images/settings-id.gif)
 
+### Lirik AI (beta)
+
+Untuk lagu yang liriknya tidak ada di LRCLIB. Nyalakan di halaman **Lagu** di pengaturan, di Utakaze atau Utakaze Camera untuk Windows.
+
+1. Saat pertama dinyalakan, modelnya diunduh sekali (sekitar 57 MB).
+2. Putar lagunya. AI mendengarkannya di komputer Anda, lalu menulis kata-katanya beserta waktunya.
+3. Putar lagunya sekali lagi, dan liriknya tampil sinkron. Liriknya disimpan, jadi berikutnya langsung ada dari awal.
+
+AI bisa salah dengar, terutama kalau musiknya keras, nyanyiannya cepat, atau suaranya banyak. Suara lain yang sedang berbunyi di komputer juga ikut terdengar. Selama mendengarkan, memori dan prosesor yang dipakai lebih banyak, dan fitur ini mati kecuali Anda menyalakannya. **Lagu di aplikasi Spotify tidak didengarkan**, karena [Spotify tidak mengizinkan](https://developer.spotify.com/policy) isinya dimasukkan ke model AI. Lirik yang sudah pernah ditulis AI tetap tampil di Spotify. Layanan musik lain punya aturannya sendiri, jadi periksa aturan layanan yang Anda pakai.
+
 ### Lainnya
 
 - Intro judul lagu sebelum lirik dimulai
@@ -79,7 +89,7 @@ Lirik yang sama, tetapi tampil di gambar webcam Anda. `Utakaze-Camera.exe` adala
 ![Halaman Kamera di pengaturan Utakaze Camera](docs/images/kamera-id.png)
 
 - **Mengenali orang** di gambar, lalu menata liriknya: **di sekitar**, **di belakang**, atau **di depan** Anda
-- **Tujuh belas efek kamera** yang bergerak mengikuti Anda, dengan kata yang muncul saat dinyanyikan:
+- **Dua puluh efek kamera** yang bergerak mengikuti Anda, dengan kata yang muncul saat dinyanyikan:
   - **Cincin:** lirik mengelilingi badan, lewat di depan lalu di belakang Anda
   - **Halo:** lingkaran kecil di atas kepala
   - **Spiral:** pita lirik melilit dari bawah ke atas
@@ -97,6 +107,9 @@ Lirik yang sama, tetapi tampil di gambar webcam Anda. `Utakaze-Camera.exe` adala
   - **Pita peringatan:** lirik berjalan di pita yang melintang di depan dan belakang Anda
   - **Ikatan balon:** setiap kata menjadi balon yang talinya Anda pegang
   - **Rasi bintang:** kata menjadi bintang yang tersambung di atas kepala
+  - **Mode game:** wajah dibidik, bar darah berkurang setiap kata, dan kata menghantam layar
+  - **Papan neon:** papan lampu di dinding belakang yang katanya berkedip menyala saat dinyanyikan
+  - **Gema:** kata besar yang garis luarnya menggema ke atas di belakang Anda
 - **Foto dan video** seperti kamera biasa, dengan hitung mundur 3 atau 10 detik. Videonya MP4 lengkap dengan lagunya, dan suara mikrofon kalau Anda mau
 - **Bingkai, stiker, dan kolase.** Dua belas bingkai, enam susunan stiker, dan photobooth yang mengambil sampai sembilan foto lalu menyatukannya
 - **Editor foto dan video.** Pilih **Edit foto dan video** di halaman Kamera. Editornya terbuka di browser, dan berkas Anda tetap di komputer
@@ -162,7 +175,7 @@ Aplikasi kameranya masih baru, jadi belum dicoba di banyak webcam. Kalau webcam 
 
 - Tidak perlu akun dan tidak perlu login.
 - Judul, artis, album, dan panjang lagu dikirim ke [LRCLIB](https://lrclib.net) untuk mencari lirik.
-- Suara komputer hanya dianalisis saat itu juga untuk mencari beat. Tidak direkam dan tidak dikirim. Pengecualiannya hanya saat Anda merekam video di Utakaze Camera: suaranya disimpan di video itu, di komputer Anda. Mikrofon hanya dipakai kalau Anda memilihnya.
+- Suara komputer hanya dianalisis saat itu juga untuk mencari beat. Tidak dikirim ke mana pun. Kalau Lirik AI dinyalakan, lagu tanpa lirik juga diubah menjadi teks di komputer Anda: yang disimpan hanya teksnya, di `%APPDATA%\Utakaze AI`, dan suaranya langsung dibuang. Suara hanya disimpan saat Anda merekam video di Utakaze Camera, di video itu, di komputer Anda. Mikrofon hanya dipakai kalau Anda memilihnya.
 - Kalau pembaruan otomatis menyala, aplikasinya bertanya ke GitHub tentang versi terbaru setiap beberapa jam. Tidak ada data tentang Anda atau musik Anda yang dikirim.
 - Pengaturan dan lirik yang tersimpan ada di `%APPDATA%\Utakaze` di komputer Anda (`%APPDATA%\Utakaze Camera` untuk aplikasi kameranya).
 - Kalau aplikasinya berhenti karena kesalahan, catatan singkat letak kesalahannya disimpan di `crash.txt` di folder yang sama. Tidak pernah dikirim sendiri.
@@ -252,7 +265,7 @@ Cara menerbitkan versi baru:
 
 1. Naikkan `version` di `Cargo.toml`, lalu susun semua aplikasinya.
 2. Push kodenya. Versi iPhone langsung diperbarui dari `docs/camera/`.
-3. Buat release dengan tag `v` dan nomor versinya, misalnya `v0.23.0`, lalu lampirkan berkas dengan nama persis ini: `Utakaze.exe`, `Utakaze-Camera.exe`, dan `Utakaze-Camera.apk`. Aplikasi yang sudah terpasang akan menemukannya dalam beberapa jam.
+3. Buat release dengan tag `v` dan nomor versinya, misalnya `v0.24.0`, lalu lampirkan berkas dengan nama persis ini: `Utakaze.exe`, `Utakaze-Camera.exe`, dan `Utakaze-Camera.apk`. Aplikasi yang sudah terpasang akan menemukannya dalam beberapa jam.
 
 Semua kode di luar `src/win/` tidak bergantung pada Windows, jadi bisa diuji tanpa membuka jendela:
 
@@ -273,6 +286,7 @@ Untuk menambah preset warna, tambahkan satu baris di `COLORS` pada `src/presets.
 | `src/language.rs` | Terjemahan Indonesia dan Inggris |
 | `src/presets.rs` | Tema, preset warna, dan preset animasi |
 | `src/lyrics/` | Mencari, mencocokkan, dan membaca lirik dari LRCLIB |
+| `src/ai/`, `src/win/ai.rs` | Lirik AI: menjalankan model Whisper dan mengubah suara menjadi baris yang punya waktu |
 | `src/music/` | Membaca Spotify dan browser, menghitung posisi lagu, mendeteksi beat |
 | `src/motion.rs` | Bentuk gerakan setiap gaya animasi |
 | `src/text.rs`, `src/canvas.rs` | Mengubah teks menjadi gambar dan menggabungkannya |
@@ -300,5 +314,6 @@ Dua perintah terakhir menggambar contoh tampilan ke folder `preview`.
 
 - Orang dan wajah dikenali dengan [MediaPipe](https://github.com/google-ai-edge/mediapipe) Selfie Segmentation, Face Detection, dan Face Mesh dari Google (Apache 2.0, lihat `assets/models`).
 - Lirik berasal dari [LRCLIB](https://lrclib.net), yang diisi oleh komunitasnya.
+- Lirik AI memakai model [Whisper](https://github.com/openai/whisper) base dari OpenAI (MIT), dalam format [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT). Modelnya diunduh dari Hugging Face dan tidak ada di repository ini.
 - Font bawaan memakai lisensi terbuka. Teks lisensinya ada di `assets/fonts`.
 - Utakaze tidak berafiliasi dengan Spotify, YouTube, atau LRCLIB.

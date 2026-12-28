@@ -51,6 +51,21 @@ pub struct View {
     pub cameras: Vec<(String, String)>,
     pub recording: bool,
     pub sharing: Sharing,
+    pub ai: Ai,
+}
+
+/// Yang sedang dikerjakan Lirik AI.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ai {
+    #[default]
+    Waiting,
+    Downloading,
+    Failed,
+    /// Lagunya dari Spotify, yang melarang isinya diolah AI.
+    Banned,
+    /// Berapa persen lagunya yang sudah didengar.
+    Listening(u8),
+    Done,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -101,7 +116,7 @@ pub enum Player {
 
 impl Default for View {
     fn default() -> Self {
-        View { title: String::new(), artist: String::new(), status: Status::Idle, word_sync: false, player: Player::None, position: 0.0, duration: 0.0, playing: false, visible: true, editing: false, beat_error: false, camera: CameraState::Opening, cameras: Vec::new(), recording: false, sharing: Sharing::Missing }
+        View { title: String::new(), artist: String::new(), status: Status::Idle, word_sync: false, player: Player::None, position: 0.0, duration: 0.0, playing: false, visible: true, editing: false, beat_error: false, camera: CameraState::Opening, cameras: Vec::new(), recording: false, sharing: Sharing::Missing, ai: Ai::Waiting }
     }
 }
 
@@ -435,6 +450,8 @@ impl Control {
                 panel.hint("Ke kanan jika lirik terlambat, ke kiri jika terlalu cepat.");
                 panel.hint("Bisa juga dengan Ctrl+Alt+titik dan Ctrl+Alt+koma.");
                 panel.rule();
+                panel.ai(settings, view.ai);
+                panel.rule();
                 if settings.mode != Mode::Compact {
                     panel.switch("Intro judul lagu", settings.intro, |s| s.intro = !s.intro);
                 }
@@ -640,6 +657,8 @@ fn middle(image: &Pixmap, height: u32) -> Pixmap {
 
 fn status_text(view: &View) -> String {
     let status = match view.status {
+        Status::Missing | Status::Plain if matches!(view.ai, Ai::Listening(_)) => "AI sedang mendengarkan lagunya",
+        Status::Ai => "Lirik AI, bisa salah dengar",
         Status::Idle => return t("Putar lagu di Spotify atau YouTube Music.").into(),
         Status::Loading => "Mencari lirik...",
         Status::Synced if view.word_sync => "Lirik tersinkron per kata",
@@ -807,6 +826,9 @@ impl Panel<'_> {
             Effect::Tape => "Lirik berjalan di pita yang melintang di depan dan belakang.",
             Effect::Balloons => "Setiap kata menjadi balon yang talinya Anda pegang.",
             Effect::Constellation => "Kata menjadi bintang yang tersambung di atas kepala.",
+            Effect::Game => "Wajah dibidik, darah berkurang, dan kata menghantam layar.",
+            Effect::Neon => "Lampu neon di dinding yang menyala kata demi kata.",
+            Effect::Echo => "Kata besar yang garis luarnya menggema di belakang.",
         });
         if settings.effect == Effect::Off {
             self.options("Letak lirik", Person::ALL, settings.person, Person::label, |s, v| s.person = v);
@@ -815,7 +837,7 @@ impl Panel<'_> {
                 Person::Behind => "Lirik mengintip dari belakang orang.",
                 Person::Front => "Selalu di depan, tanpa menghindari orang.",
             });
-        } else {
+        } else if !matches!(settings.effect, Effect::Game | Effect::Neon | Effect::Echo) {
             self.hint("Cara katanya muncul mengikuti Animasi di halaman Gerak.");
         }
         if matches!(settings.effect, Effect::Ring | Effect::Halo | Effect::Spiral | Effect::Wall | Effect::Chat | Effect::Thought | Effect::Drama | Effect::Constellation) {
@@ -1167,6 +1189,24 @@ impl Panel<'_> {
         self.p.label("Ganti", area.x + 40.0, self.y + 7.0, 14.0, tone);
         self.hits.push((area, Action::Command(command)));
         self.y += ROW;
+    }
+
+    fn ai(&mut self, settings: &Settings, now: Ai) {
+        self.switch("Lirik AI (beta)", settings.ai_lyrics, |s| s.ai_lyrics = !s.ai_lyrics);
+        let text = match now {
+            _ if !settings.ai_lyrics => t("Modelnya diunduh sekali saat dinyalakan, sekitar 57 MB.").to_string(),
+            Ai::Waiting => t("Menunggu lagu yang tidak punya lirik.").into(),
+            Ai::Downloading => t("Mengunduh modelnya, sekitar 57 MB...").into(),
+            Ai::Failed => t("Modelnya gagal diunduh. Dicoba lagi beberapa menit lagi.").into(),
+            Ai::Banned => t("Spotify melarang lagunya diolah AI. Putar lagunya di YouTube Music.").into(),
+            Ai::Listening(part) => format!("{} {part}%. {}", t("Sudah didengar"), t("Liriknya tampil saat lagunya diulang.")),
+            Ai::Done => t("Selesai didengar. Kata-katanya bisa saja keliru.").into(),
+        };
+        let about = t("Untuk lagu tanpa lirik. AI mendengarkan lagunya di komputer ini.");
+        for text in [about, &text] {
+            self.y += self.p.paragraph(text, self.x + VALUES, self.y, self.width - VALUES, 12.0, self.colors.soft) + 4.0;
+        }
+        self.y += 6.0;
     }
 
     fn updates(&mut self, now: &Update, automatic: bool) {

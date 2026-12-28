@@ -28,7 +28,7 @@ options!(Decor { Theme = "theme", "Ikut tema"; Petals = "petals", "Kelopak"; Fir
 options!(Weight { Normal = "400", "Normal"; Medium = "600", "Sedang"; Bold = "800", "Tebal"; });
 options!(Place { Start = "start", "Atas"; Center = "center", "Tengah"; End = "end", "Bawah"; });
 options!(Person { Around = "around", "Di sekitar"; Behind = "behind", "Di belakang"; Front = "front", "Di depan"; });
-options!(Effect { Off = "off", "Mati"; Ring = "ring", "Cincin"; Halo = "halo", "Halo"; Spiral = "spiral", "Spiral"; Burst = "burst", "Pancaran"; Wall = "wall", "Dinding"; Globe = "globe", "Bola"; Atom = "atom", "Atom"; Tornado = "tornado", "Tornado"; Warp = "warp", "Hiperruang"; Chat = "chat", "Bubble chat"; Rain = "rain", "Hujan kata"; Wings = "wings", "Sayap"; Thought = "thought", "Awan pikiran"; Drama = "drama", "Drama"; Tape = "tape", "Pita peringatan"; Balloons = "balloons", "Ikatan balon"; Constellation = "constellation", "Rasi bintang"; });
+options!(Effect { Off = "off", "Mati"; Ring = "ring", "Cincin"; Halo = "halo", "Halo"; Spiral = "spiral", "Spiral"; Burst = "burst", "Pancaran"; Wall = "wall", "Dinding"; Globe = "globe", "Bola"; Atom = "atom", "Atom"; Tornado = "tornado", "Tornado"; Warp = "warp", "Hiperruang"; Chat = "chat", "Bubble chat"; Rain = "rain", "Hujan kata"; Wings = "wings", "Sayap"; Thought = "thought", "Awan pikiran"; Drama = "drama", "Drama"; Tape = "tape", "Pita peringatan"; Balloons = "balloons", "Ikatan balon"; Constellation = "constellation", "Rasi bintang"; Game = "game", "Mode game"; Neon = "neon", "Papan neon"; Echo = "echo", "Gema"; });
 options!(Filter { Off = "off", "Asli"; Vivid = "vivid", "Cerah"; Warm = "warm", "Hangat"; Cool = "cool", "Sejuk"; Sunset = "sunset", "Senja"; Pastel = "pastel", "Pastel"; Faded = "faded", "Pudar"; Film = "film", "Film"; Retro = "retro", "Retro"; Coffee = "coffee", "Kopi"; Mono = "mono", "Hitam putih"; Noir = "noir", "Noir"; Neon = "neon", "Malam neon"; Drama = "drama", "Dramatis"; });
 options!(Backdrop { Plain = "plain", "Asli"; Blur = "blur", "Kabur"; Gray = "gray", "Hitam putih"; Theme = "theme", "Warna tema"; });
 options!(Cutout { Auto = "auto", "Otomatis"; Green = "green", "Layar hijau"; });
@@ -77,6 +77,8 @@ pub struct Settings {
     pub guided: bool,
     /// Memasang versi baru dengan sendirinya.
     pub updates: bool,
+    /// Lirik AI (beta) untuk lagu yang tidak punya lirik.
+    pub ai_lyrics: bool,
     pub theme: Theme,
     pub mode: Mode,
     pub source: Source,
@@ -176,6 +178,7 @@ impl Default for Settings {
             language: Language::Indonesia,
             guided: true,
             updates: true,
+            ai_lyrics: false,
             theme: Theme::Santai,
             mode: Mode::Scatter,
             source: Source::Auto,
@@ -305,7 +308,7 @@ impl Settings {
 
     /// Kembali ke awal, kecuali bahasa dan tutorial yang sudah selesai.
     pub fn reset(&mut self) {
-        *self = Settings { language: self.language, guided: self.guided, updates: self.updates, camera: std::mem::take(&mut self.camera), ..Settings::default() };
+        *self = Settings { language: self.language, guided: self.guided, updates: self.updates, ai_lyrics: self.ai_lyrics, camera: std::mem::take(&mut self.camera), ..Settings::default() };
     }
 
     /// Nilai awal Utakaze Camera: teksnya lebih besar, karena jendelanya sering dikecilkan.

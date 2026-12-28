@@ -102,7 +102,7 @@ fn fetch(file: &File) -> Result<Vec<u8>, String> {
     Ok(data)
 }
 
-fn sha256(data: &[u8]) -> Result<[u8; 32], String> {
+pub(super) fn sha256(data: &[u8]) -> Result<[u8; 32], String> {
     let mut out = [0; 32];
     let done: NTSTATUS = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut out) };
     done.ok().map(|_| out).map_err(|e| e.to_string())

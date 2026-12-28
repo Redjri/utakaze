@@ -43,7 +43,19 @@ assert data.count(old) == 1, 'nomor atributnya tidak ditemukan'
 open('made/AndroidManifest.xml', 'wb').write(data.replace(old, new))
 END
 cd made && aapt add ../plain.apk AndroidManifest.xml > /dev/null && cd .. && aapt add plain.apk classes.dex > /dev/null)
-zipalign -f 4 $OUT/plain.apk $OUT/aligned.apk
+# zipalign kadang salah menghitung zip buatan aapt, jadi berkas yang tidak dikompres diratakan di sini
+python3 - $OUT/plain.apk $OUT/aligned.apk << 'END'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as old, zipfile.ZipFile(sys.argv[2], 'w') as new:
+    for item in old.infolist():
+        entry = zipfile.ZipInfo(item.filename, item.date_time)
+        entry.compress_type, entry.external_attr = item.compress_type, item.external_attr
+        if item.compress_type == zipfile.ZIP_STORED:
+            start = new.fp.tell() + 30 + len(item.filename.encode())
+            entry.extra = bytes(-start % 4)
+        new.writestr(entry, old.read(item))
+END
+zipalign -c 4 $OUT/aligned.apk
 if [ ! -f $KEY ]; then
   # Kunci ini milik Anda. HP hanya mau memperbarui aplikasi yang ditandatangani kunci yang sama.
   keytool -genkeypair -keystore $KEY -storepass utakaze -keypass utakaze -alias utakaze -keyalg RSA -keysize 3072 -validity 10950 -dname "CN=Utakaze" 2> /dev/null
