@@ -3,7 +3,7 @@ import { canvas } from './app.js';
 import { edit, places, shift } from './edit.js';
 import * as layer from './layer.js';
 
-/** `on` berisi pekerjaan di app.js: compare(benar/salah), tap(tempat), swipe(arah). */
+/** `on` berisi pekerjaan di app.js: compare(benar/salah), tap(tempat), swipe(arah), zoom(kali). */
 export function listen(on) {
   const fingers = new Map();
   let mode = '', item = null, cell = -1, start = null, moved = 0, hold = 0;
@@ -14,7 +14,7 @@ export function listen(on) {
   canvas.onpointerdown = event => {
     canvas.setPointerCapture(event.pointerId);
     fingers.set(event.pointerId, event);
-    if (fingers.size === 2) { clearTimeout(hold); on.compare(false); if (!mode && layer.chosen) [mode, item] = ['item', layer.chosen]; start = pair(); return; }
+    if (fingers.size === 2) { clearTimeout(hold); on.compare(false); if (!mode && layer.chosen) [mode, item] = ['item', layer.chosen]; if (!edit.on && mode !== 'item') mode = 'zoom'; start = pair(); return; }
     if (fingers.size > 2) return;
     const [x, y] = spot(event);
     [moved, start] = [0, event];
@@ -31,8 +31,9 @@ export function listen(on) {
     if (fingers.size === 2) {
       const now = pair(), zoom = now[0] / Math.max(8, start[0]);
       moved += 20;
-      if (mode === 'item') { item.size = Math.max(0.03, Math.min(1.6, item.size * zoom)); item.turn += now[1] - start[1]; item.x += (now[2] - start[2]) / area.width; item.y += (now[3] - start[3]) / area.height; layer.redraw(); }
+      if (mode === 'item') { item.size = layer.limit(item, item.size * zoom); item.turn += now[1] - start[1]; item.x += (now[2] - start[2]) / area.width; item.y += (now[3] - start[3]) / area.height; layer.redraw(); }
       else if (mode === 'cell') shift(cell, (now[2] - start[2]) / area.width * canvas.width, (now[3] - start[3]) / area.height * canvas.height, zoom);
+      else if (mode === 'zoom') on.zoom(zoom, (now[2] - start[2]) / area.width, (now[3] - start[3]) / area.height);
       start = now;
       return;
     }
@@ -42,6 +43,7 @@ export function listen(on) {
     if (mode === 'item') { item.x = Math.max(0, Math.min(1, item.x + dx / area.width)); item.y = Math.max(0, Math.min(1, item.y + dy / area.height)); layer.redraw(); }
     else if (mode === 'cell' && moved > 8) shift(cell, dx / area.width * canvas.width, dy / area.height * canvas.height);
   };
+  canvas.onwheel = event => { if (!edit.on) { event.preventDefault(); on.zoom(Math.exp(-event.deltaY / 500)); } };
   canvas.onpointerup = canvas.onpointercancel = event => {
     if (!fingers.delete(event.pointerId) || fingers.size) return;
     clearTimeout(hold);

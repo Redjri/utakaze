@@ -7,6 +7,10 @@ use crate::{look::{cut_green, Look, Style}, person::{head::Heads, Detector, Pers
 pub struct Order {
     pub size: (usize, usize),
     pub mirror: bool,
+    /// Perbesaran gambar kamera. 1 atau kurang = apa adanya.
+    pub zoom: f32,
+    /// Titik yang diperbesar, 0 sampai 1 dari kiri dan atas gambar aslinya.
+    pub aim: (f32, f32),
     pub detect: bool,
     /// Latarnya layar hijau, misalnya dari aplikasi avatar.
     pub green: bool,
@@ -21,6 +25,8 @@ pub struct Darkroom {
     heads: Option<Heads>,
     wardrobe: Wardrobe,
     look: Look,
+    /// Perbesaran saat ini, yang bergerak halus menuju pilihan pengguna.
+    zoom: f32,
     /// Memori gambar lama yang siap dipakai lagi.
     spare: Option<(Vec<u32>, Vec<u8>)>,
 }
@@ -28,6 +34,15 @@ pub struct Darkroom {
 impl Darkroom {
     pub fn process<'a>(&mut self, row: impl Fn(usize) -> &'a [u32], source: (usize, usize), order: &Order) -> Photo {
         let (width, height) = order.size;
+        let wanted = order.zoom.max(1.0);
+        let now = self.zoom.max(1.0);
+        self.zoom = if (wanted - now).abs() < 0.01 { wanted } else { now + (wanted - now) * 0.3 };
+        // Memperbesar berarti hanya memakai sebagian gambarnya
+        let part = |length: usize| ((length as f32 / self.zoom).round() as usize).clamp(1, length);
+        let cut = (part(source.0), part(source.1));
+        let start = |aim: f32, length: usize, part: usize| ((aim * length as f32 - part as f32 / 2.0).max(0.0) as usize).min(length - part);
+        let (left, top) = (start(order.aim.0, source.0, cut.0), start(order.aim.1, source.1, cut.1));
+        let (row, source) = (|y: usize| &row(y + top)[left..left + cut.0], cut);
         let (mut pixels, mut cover) = self.spare.take().unwrap_or_default();
         develop(row, source, order.size, order.mirror, &mut pixels);
         pixels.shrink_to(width * height);
@@ -57,5 +72,27 @@ impl Darkroom {
 
     pub fn recycle(&mut self, photo: Photo) {
         self.spare = Some((photo.pixels, photo.cover));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_glides_to_the_middle_of_the_picture() {
+        let rows: Vec<Vec<u32>> = (0..80).map(|y| (0..80).map(|x| if (20..60).contains(&x) && (20..60).contains(&y) { 0xffffffff } else { 0xff000000 }).collect()).collect();
+        let mut room = Darkroom::default();
+        let mut order = Order { size: (80, 80), aim: (0.5, 0.5), ..Default::default() };
+        assert_eq!(room.process(|y| &rows[y], (80, 80), &order).pixels[0], 0xff000000);
+        order.zoom = 2.0;
+        assert_eq!(room.process(|y| &rows[y], (80, 80), &order).pixels[0], 0xff000000);
+        for _ in 0..30 {
+            room.process(|y| &rows[y], (80, 80), &order);
+        }
+        assert!(room.process(|y| &rows[y], (80, 80), &order).pixels.iter().all(|p| *p == 0xffffffff));
+        // Diarahkan ke pojok, gambarnya tidak keluar dari pinggirnya
+        order.aim = (0.0, 1.0);
+        assert_eq!(room.process(|y| &rows[y], (80, 80), &order).pixels[79 * 80], 0xff000000);
     }
 }

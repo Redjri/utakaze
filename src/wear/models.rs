@@ -54,12 +54,47 @@ fn shadow(shape: &mut Shape, from: f32, dark: f32) {
     face(shape, |p| stuff(0x1a0e08, 0.0).alpha(dark * ease((p[1] - from) / (8.4 - from))), 0.06);
 }
 
+const DUCK: u32 = 0xf9d24a;
+const BILL: u32 = 0xf0893a;
+const LOVE: [u32; 4] = [0xec4a6b, 0xf79ab3, 0xfff1ee, 0xd8304f];
+
+/// Paruh bebek yang mengarah ke depan dari titik nol: selebar `wide`, sepanjang `long`.
+fn bill(s: &mut Shape, wide: f32, long: f32, place: impl Fn(V3) -> V3 + Copy) {
+    let paint = stuff(BILL, 0.42);
+    for (upper, k) in [(false, 0.80), (true, 1.0)] {
+        s.sheet((44, 26), true, |u, v| {
+            let (sin, cos) = (u * TAU).sin_cos();
+            // Melebar ke ujung yang membulat
+            let end = (1.0 - ((v - 0.62) / 0.38).max(0.0).powi(2)).max(0.0).sqrt();
+            let half = wide * k * (0.80 + 0.26 * ease(v * 1.3)) * end;
+            let high = wide * end.max(0.05) * match (upper, cos > 0.0) { (true, true) => 0.56 - 0.34 * ease(v * 1.2), (true, false) => 0.05, (false, true) => 0.03, (false, false) => 0.16 };
+            let rise = if upper { 0.12 * wide * v * v } else { -0.08 * wide - 0.10 * wide * v };
+            place([half * sin.signum() * sin.abs().powf(0.85), high * cos + rise, long * k * v])
+        }, |_, _| if upper { paint } else { paint.lit(0.82) });
+    }
+    for side in [-1.0, 1.0] {
+        s.ball(place([side * wide * 0.26, wide * 0.46, long * 0.20]), [wide * 0.07, wide * 0.05, wide * 0.11], stuff(0x9c4a17, 0.1));
+    }
+}
+
+/// Mata bulat hitam dengan kilau kecil.
+fn eye(s: &mut Shape, at: V3, size: f32) {
+    s.ball(at, [size, size * 1.12, size * 0.7], stuff(0x201a1c, 0.9));
+    s.ball(add(at, [-size * 0.28, size * 0.42, size * 0.56]), [size * 0.28; 3], stuff(0xffffff, 0.5));
+}
+
+/// Hati menggembung.
+fn love(s: &mut Shape, size: f32, thick: f32, paint: Stuff, place: impl Fn(V3) -> V3) {
+    s.puffy(56, |t| { let (x, y) = heart(t); (x * size, y * size) }, thick, place, paint);
+}
+
 pub fn hat(hat: Hat) -> Shape {
     let mut s = plain_hat(hat);
     // Rambut membuat kepala lebih besar dari tengkoraknya
     let (k, down) = match hat {
         Hat::Headphones => (1.03, 0.0),
         Hat::Party => (1.05, 0.0),
+        Hat::Halo => (1.0, 0.0),
         _ => (1.11, 0.7),
     };
     for v in s.vertices.iter_mut().filter(|v| v.stuff.alpha >= 1.0) {
@@ -217,6 +252,90 @@ fn plain_hat(hat: Hat) -> Shape {
                 }
             }
         }
+        Hat::Duck => {
+            shadow(&mut s, 4.6, 0.38);
+            let fluff = stuff(DUCK, 0.06);
+            let low = |u: f32| 0.30 + 0.06 * (u * TAU).cos();
+            s.sheet((120, 30), true, |u, v| {
+                let up = low(u) + (1.0 - low(u)) * v;
+                let mut p = skull(u, up, 1.05);
+                p[1] += 1.1 * v * v;
+                p
+            }, |_, _| fluff);
+            s.tube((110, 12), true, |t| skull(t, low(t) + 0.01, 1.0), |_| 0.62, fluff.lit(0.93));
+            let front = skull(0.0, 0.42, 0.7);
+            bill(&mut s, 3.0, 4.6, move |p| add(front, turn(p, 0.10, 0.0, 0.0)));
+            for side in [-1.0f32, 1.0] {
+                eye(&mut s, skull(side * 0.092, 0.68, 1.25), 1.0);
+                s.ball(skull(side * 0.140, 0.53, 0.98), [1.0, 0.62, 0.42], stuff(0xf59a78, 0.05));
+                // Sayap kecil di kedua sisi
+                let foot = skull(side * 0.25, 0.50, 1.5);
+                let wing = move |p: V3| add(foot, turn(p, 0.0, side * PI / 2.0, 0.0));
+                for (k, down) in [(1.0, 0.0), (0.76, -1.15), (0.52, -2.1)] {
+                    s.puffy(40, |t| { let (a, b) = (t * TAU).sin_cos(); (2.9 * k * a, 1.55 * k * b) }, 0.75 * k, move |p| wing([p[0] - side * 0.5, p[1] + 1.0 + down, p[2] + 0.3]), fluff.lit(1.0 - 0.05 * (1.0 - k)));
+                }
+            }
+            // Jambul
+            let top = [0.0, SKULL[1] + HALF[1] + 1.9, SKULL[2] + 0.4];
+            for (lean, long) in [(-0.55, 2.5), (0.05, 3.3), (0.62, 2.4)] {
+                s.tube((22, 9), false, move |t| add(top, [lean * long * t * (0.5 + 0.7 * t), long * t * (1.0 - 0.18 * t), 0.7 * t * t]), |t| 0.66 * (1.0 - t).powf(0.55).max(0.02), fluff.lit(1.03));
+            }
+        }
+        Hat::Duckling => {
+            shadow(&mut s, 7.4, 0.2);
+            let fluff = stuff(DUCK, 0.05);
+            let at = [0.0, SKULL[1] + HALF[1] + 1.75, SKULL[2] + 2.2];
+            let put = move |p: V3| add(at, turn(p, 0.0, -0.28, 0.0));
+            // Badan yang ekornya naik
+            s.sheet((44, 26), true, |u, v| {
+                let ((a, b), (c, d)) = ((u * TAU).sin_cos(), (v * PI).sin_cos());
+                let back = (-c * b).max(0.0);
+                put([3.7 * c * a * (1.0 - 0.38 * back * back), 2.75 * d + 1.7 * back.powi(3), 4.5 * c * b])
+            }, |_, _| fluff);
+            let face = [0.0, 4.35, 1.55];
+            s.ball(put(face), [2.65, 2.5, 2.55], fluff.lit(1.02));
+            bill(&mut s, 1.25, 1.95, move |p| put(add([0.0, 3.95, 3.75], p)));
+            for side in [-1.0f32, 1.0] {
+                eye(&mut s, put([side * 1.18, 4.85, 3.72]), 0.40);
+                s.ball(put([side * 1.75, 4.05, 3.25]), [0.52, 0.32, 0.28], stuff(0xf59a78, 0.05));
+                let wing = move |p: V3| put(add([side * 3.55, 0.45, -0.5], turn(p, 0.15, side * PI / 2.0, 0.0)));
+                s.puffy(40, |t| { let (a, b) = (t * TAU).sin_cos(); (2.35 * a, 1.35 * b * (1.0 - 0.25 * a * side)) }, 0.62, wing, fluff.lit(0.93));
+            }
+            for lean in [-0.4, 0.3] {
+                s.tube((18, 8), false, move |t| put([lean * 1.5 * t, 6.6 + 1.5 * t, 1.4 + 0.5 * t * t]), |t| 0.34 * (1.0 - t).powf(0.5).max(0.03), fluff);
+            }
+        }
+        Hat::Love => {
+            let (band, red, pink) = (stuff(LOVE[1], 0.25), stuff(LOVE[0], 0.75), stuff(LOVE[2], 0.4));
+            s.tube((60, 10), false, |t| {
+                let (a, b) = ((t - 0.5) * PI * 0.98).sin_cos();
+                [(HALF[0] + 0.35) * a, SKULL[1] + (HALF[1] + 0.35) * b, SKULL[2] + 2.4]
+            }, |_| 0.46, band);
+            for side in [-1.0f32, 1.0] {
+                let foot = [side * 3.6, SKULL[1] + HALF[1] * 0.90, SKULL[2] + 2.4];
+                // Pegas kecil, lalu hatinya miring ke luar
+                let way = [side * 0.42, 0.9, 0.05];
+                s.tube((120, 7), false, move |t| {
+                    let (a, b) = (t * 5.0 * TAU).sin_cos();
+                    add(add(foot, times(way, 3.6 * t)), [0.42 * a, 0.0, 0.42 * b])
+                }, |_| 0.15, stuff(0xf2d3a4, 0.8).metal(0.7));
+                let tip = add(foot, times(way, 6.1));
+                love(&mut s, 2.7, 1.15, red, move |p| add(tip, turn(p, 0.0, side * 0.18, -side * 0.30)));
+                love(&mut s, 0.85, 0.35, pink, move |p| add(tip, turn(add(p, [-side * 0.9, 0.75, 1.02]), 0.0, side * 0.18, -side * 0.30)));
+            }
+        }
+        Hat::Halo => {
+            let high = SKULL[1] + HALF[1] + 3.0;
+            for i in 0..11 {
+                let a = i as f32 / 11.0 * TAU;
+                let (sin, cos) = a.sin_cos();
+                let at = [10.2 * sin, high + 0.9 * (a * 3.0).sin() - 0.9 * cos, SKULL[2] + 10.2 * cos];
+                let size = [1.75, 1.05, 1.4][i % 3];
+                let paint = stuff(LOVE[[0, 1, 0, 2, 3, 1][i % 6]], 0.7);
+                // Semuanya menghadap ke depan, supaya selalu terbaca sebagai hati
+                love(&mut s, size, size * 0.42, paint, move |p| add(at, turn(p, 0.0, sin * 0.5, 0.22 * (i as f32 * 1.7).sin())));
+            }
+        }
         Hat::Cat | Hat::Bunny => {
             let cat = hat == Hat::Cat;
             let (fur, inner) = if cat { (stuff(0x3b3440, 0.12), stuff(0xf0a5ad, 0.1)) } else { (stuff(0xf6f0ea, 0.05), stuff(0xf2b3bb, 0.08)) };
@@ -362,6 +481,19 @@ pub fn glasses(glasses: Glasses) -> Shape {
             temples(&mut s, 0.6, 0.27, paint);
             glass(&mut s, &edge, &|x, y| paint.lit(0.85).metal(0.0).alpha(0.46 + 0.22 * ease(1.0 - ((x * 0.7 + y * 0.7) - 0.9).abs() / 0.5)));
         }
+        Glasses::Duck => {
+            let paint = stuff(DUCK, 0.55);
+            let edge = |t: f32| { let (a, b) = (t * TAU).sin_cos(); (2.72 * a, 2.62 * b) };
+            rim(&mut s, &edge, 0.42, paint);
+            temples(&mut s, 0.5, 0.32, paint);
+            glass(&mut s, &edge, &|x, y| stuff(0xffc46b, 1.0).alpha(0.20 + 0.20 * ease(1.0 - ((x * 0.7 + y * 0.7) - 1.0).abs() / 0.55)));
+            bill(&mut s, 1.15, 1.9, |p| add([0.0, EYE[1] - 0.05, EYE[2] + 0.75], p));
+            for side in [-1.0f32, 1.0] {
+                for (lean, long) in [(-0.35, 1.0), (0.15, 1.45), (0.65, 1.05)] {
+                    s.tube((18, 8), false, move |t| lens(side, [0.35 + lean * t, 2.6 + long * t, 0.1 + 0.25 * t]), |t| 0.30 * (1.0 - t).powf(0.5).max(0.03), paint);
+                }
+            }
+        }
         Glasses::Pixel => {
             let (black, white) = (stuff(0x17161b, 0.35), stuff(0xf7f5f0, 0.3));
             let size = 0.72;
@@ -403,6 +535,18 @@ pub fn extra(extra: Extra) -> Shape {
                     let at = on_face(side * x, y, 0.12);
                     let lean = side * x * 0.11;
                     s.puffy(50, |t| { let (a, b) = star(t); (a * size, b * size) }, 0.2, move |p| add(at, turn(p, 0.0, lean, side * 0.25)), stuff(tint, 0.85).metal(0.2));
+                }
+            }
+        }
+        Extra::Duck => {
+            let from = on_face(0.0, -2.35, -1.3);
+            bill(&mut s, 3.05, 6.4, move |p| add(from, turn(p, 0.06, 0.0, 0.0)));
+        }
+        Extra::Love => {
+            for (x, y, size, tint) in [(4.35, -0.75, 1.25, 0), (5.9, 0.75, 0.62, 1), (3.0, 0.15, 0.42, 1)] {
+                for side in [-1.0f32, 1.0] {
+                    let at = on_face(side * x, y, 0.10);
+                    love(&mut s, size, 0.32 * size, stuff(LOVE[tint], 0.7), move |p| add(at, turn(p, 0.0, side * x * 0.13, -side * 0.16)));
                 }
             }
         }

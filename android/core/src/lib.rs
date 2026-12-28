@@ -60,6 +60,8 @@ struct App {
     heads: Option<Heads>,
     light: Option<f32>,
     answer: Answer,
+    /// Liriknya ditata sendiri oleh pengguna di mode edit.
+    placed: bool,
 }
 
 thread_local!(static APP: RefCell<App> = RefCell::new(App::default()));
@@ -128,6 +130,7 @@ pub extern "C" fn menu() -> usize {
         "hat": list(Hat::ALL, Hat::label),
         "glasses": list(Glasses::ALL, Glasses::label),
         "extra": list(Extra::ALL, Extra::label),
+        "outfits": presets::OUTFITS.iter().map(|(name, hat, glasses, extra)| json!([names(name), { "hat": hat, "glasses": glasses, "extra": extra }])).collect::<Vec<_>>(),
         "effect": list(Effect::ALL, Effect::label),
         "mode": list(Mode::ALL, Mode::label),
         "person": list(utakaze::settings::Person::ALL, utakaze::settings::Person::label),
@@ -330,6 +333,12 @@ pub extern "C" fn person(length: usize) {
     });
 }
 
+/// Mode edit: lirik disusun di tengah gambar, lalu JavaScript memindahkannya sesuai keinginan pengguna.
+#[no_mangle]
+pub extern "C" fn place_lyrics(on: bool) {
+    with(|app| app.placed = on);
+}
+
 /// Menggambar lirik di posisi lagu `position`. Setiap potongannya dikirim lewat `piece`.
 #[no_mangle]
 pub extern "C" fn draw(now: f64, delta: f32, position: f64, playing: bool, width: f32, height: f32) {
@@ -349,7 +358,10 @@ pub extern "C" fn draw(now: f64, delta: f32, position: f64, playing: bool, width
         let place = settings.person;
         let tall = height > width;
         let mut safe = person.map(|person| person.grid);
-        if tall && place != utakaze::settings::Person::Behind {
+        if app.placed {
+            safe = None;
+            (settings.position, settings.width, settings.offset_x, settings.offset_y) = (Place::Center, if tall { 88.0 } else { 80.0 }, 0.0, 0.0);
+        } else if tall && place != utakaze::settings::Person::Behind {
             // Selfie memenuhi gambarnya, jadi hampir tidak ada tempat kosong. Liriknya boleh
             // lewat di depan badan, asalkan tidak menutupi wajah.
             let face = person.is_some() && place == utakaze::settings::Person::Around;
@@ -389,14 +401,16 @@ pub extern "C" fn draw(now: f64, delta: f32, position: f64, playing: bool, width
             body: Some(if tall { Body { head_width: body.head_width.min(0.30), width: body.width.min(0.62), ..body } } else { body }),
             outline: person.map(|person| &person.grid),
         };
-        let behind = if tall { place == utakaze::settings::Person::Behind } else { place != utakaze::settings::Person::Front };
+        let behind = if tall || app.placed { place == utakaze::settings::Person::Behind } else { place != utakaze::settings::Person::Front };
         app.overlay.draw(&frame, &mut |key, canvas| {
             if canvas.pixels.is_empty() {
                 return;
             }
+            // Elemen bergerak bukan bagian dari liriknya, jadi tidak ikut dipindahkan
+            let loose = (key & (BACK | FRONT) == 0 && key >= 600_000) as i32;
             let behind = key & BACK != 0 || (key & FRONT == 0 && behind);
             // Aman: JavaScript hanya membaca pikselnya selama panggilan ini
-            unsafe { piece(canvas.pixels.as_ptr(), canvas.x, canvas.y, canvas.width, canvas.height, behind as i32) };
+            unsafe { piece(canvas.pixels.as_ptr(), canvas.x, canvas.y, canvas.width, canvas.height, behind as i32 | loose << 1) };
         });
     });
 }

@@ -1,12 +1,16 @@
 // Pembaruan otomatis. Di Android APK baru diunduh dari GitHub. Di iPhone dan browser,
 // halamannya sendiri yang diperbarui oleh sw.js.
+import { edit } from './edit.js';
 import { ask, isFilming, phone, settings, t, tell } from './app.js';
 import { refreshPanel } from './panel.js';
+import { drawNews, isHome } from './home.js';
 
 const bar = document.getElementById('update');
 let install = null;
 /** Untuk ditampilkan di pengaturan. */
 export let state = '';
+/** Versi baru yang ditemukan: { version, notes, ready }, atau kosong. */
+export let found = null;
 export let version = window.Android?.version() ?? '';
 
 const isNewer = (a, b) => {
@@ -17,17 +21,21 @@ const isNewer = (a, b) => {
 };
 
 export function showUpdate() {
-  bar.hidden = !install || isFilming();
+  drawNews();
+  // Di menu awal kabarnya tampil sebagai kartu
+  bar.hidden = !install || isFilming() || isHome() || edit.on;
   bar.querySelector('span').textContent = t('Versi baru siap', 'A new version is ready');
   bar.querySelector('button').textContent = phone ? t('Pasang', 'Install') : t('Pakai', 'Use it');
 }
 function ready(work) {
   install = work;
+  found = { version: '', notes: '', ...found, ready: true };
   state = t('Versi baru siap dipasang.', 'A new version is ready to install.');
   showUpdate();
   refreshPanel('more');
 }
-bar.querySelector('button').onclick = () => { bar.hidden = true; install?.(); };
+export const useUpdate = () => { bar.hidden = true; install?.(); };
+bar.querySelector('button').onclick = useUpdate;
 
 /** Dipanggil Android kalau pemasangannya tidak jadi. */
 window.updateFailed = cancelled => {
@@ -46,14 +54,17 @@ export async function checkUpdate() {
 async function checkApk() {
   const [code, body] = await ask('latest');
   if (code !== 200 && code !== 404) return state = t('Tidak bisa diperiksa. Dicoba lagi nanti.', 'Could not check. Trying again later.');
-  let file = null;
+  let file = null, release = null;
   try {
-    const release = code === 200 ? JSON.parse(body) : { tag_name: '0' };
+    release = code === 200 ? JSON.parse(body) : { tag_name: '0' };
     if (!release.draft && !release.prerelease && isNewer(release.tag_name, version)) file = release.assets.find(asset => asset.name === 'Utakaze-Camera.apk');
   } catch { /* jawabannya rusak: anggap belum ada versi baru */ }
   if (!file?.digest) return state = t('Ini sudah versi terbaru.', 'This is the latest version.');
   state = t('Mengunduh versi baru.', 'Downloading the new version.');
+  found = { version: release.tag_name.replace(/^v/i, ''), notes: String(release.body ?? ''), ready: false };
+  drawNews();
   const [done] = await ask(id => phone.download(id, file.browser_download_url, file.size, file.digest));
+  if (done !== 200) { found = null; drawNews(); }
   if (done !== 200) return state = t('Tidak bisa diunduh. Dicoba lagi nanti.', 'Could not download. Trying again later.');
   ready(() => { if (!phone.install()) window.updateFailed(false); });
 }
@@ -85,6 +96,6 @@ async function startPage() {
 export async function startUpdates() {
   if (!phone) await startPage();
   const check = () => { if (settings.updates && !document.hidden) checkUpdate(); };
-  setTimeout(check, 6000);
+  setTimeout(check, 1500);
   setInterval(check, 6 * 3600 * 1000);
 }

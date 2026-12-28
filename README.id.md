@@ -99,11 +99,13 @@ Lirik yang sama, tetapi tampil di gambar webcam Anda. `Utakaze-Camera.exe` adala
 - **13 filter warna**, misalnya Hangat, Senja, Film, Retro, Noir, dan Malam neon, dengan kekuatan yang bisa diatur
 - **Pengaturan cahaya**: terang, kontras, sorotan, bayangan, suhu warna, hijau ke ungu, kepekatan, dan pinggir gelap
 - **Color grading** dengan warna sendiri untuk bagian gelap, tengah, dan terang
-- **Aksesori 3D** yang ikut menoleh bersama kepala: 9 topi dan telinga, 5 kacamata, dan 5 hiasan wajah
+- **Aksesori 3D** yang ikut menoleh bersama kepala: 13 topi dan telinga, 6 kacamata, dan 7 hiasan wajah, dengan setelan serasi seperti Bebek dan Love
 - **Latar kabur** yang kekuatannya bisa diatur, atau hitam putih, sementara Anda tetap tajam dan berwarna
 - **Menggelapkan latar** sementara Anda tetap terang, supaya lirik lebih mudah dibaca
 - **Semua mode, animasi, elemen, dan tema** dari Utakaze, dan sinkron dengan pemutar musik yang sama
+- **Zoom** sampai 4x dengan roda mouse. Tarik gambarnya untuk menggeser
 - **Layar penuh** dengan klik dua kali atau F11
+- **Selalu di atas** jendela lain, di bagian bawah halaman Kamera
 - **Kamera virtual** untuk Discord, Zoom, Google Meet, OBS, dan aplikasi lain
 - **Avatar VTuber** dari VTube Studio dan aplikasi sejenis, dengan mode layar hijau
 
@@ -114,6 +116,7 @@ Gerakkan mouse di jendela kamera untuk menampilkan tombolnya, atau pakai keyboar
 | Spasi | Mengambil foto |
 | R | Mulai atau berhenti merekam |
 | Panah kiri dan kanan | Mengganti filter |
+| + dan - | Zoom |
 | F11 | Layar penuh |
 
 Foto dan video disimpan di folder Gambar, di dalam `Utakaze Camera`. Tombol-tombolnya tidak ikut masuk.
@@ -168,15 +171,18 @@ Aplikasi kameranya sekarang ada versi HP, dengan filter, cahaya, color grading, 
 ![Aksesori, color grading, dan lirik di Utakaze Camera untuk Android](docs/images/android-id.png)
 
 - **Mengambil foto dan merekam video.** Hasilnya tersimpan di Galeri, di folder `DCIM/Utakaze`
-- **Mengedit foto dan video yang sudah ada.** Ketuk **Edit**, lalu pilih dari Galeri. Semua yang ada di kamera bisa dipakai, ditambah potong, putar, potong durasi, teks, 26 stiker, bingkai, dan kolase sampai sembilan foto
+- **Dibuka dengan menu sederhana**, lengkap dengan tutorial singkat, panduan, dan kabar versi baru
+- **Mengedit foto dan video yang sudah ada.** Ketuk **Edit**, lalu pilih dari Galeri. Liriknya bisa digeser ke mana saja, diputar, dan diubah ukurannya. Semua yang ada di kamera bisa dipakai, ditambah potong, putar, potong durasi, teks, 26 stiker, bingkai, dan kolase sampai sembilan foto
 - **Mengikuti Spotify dan YouTube Music** di HP yang sama, dengan semua efek kamera dan preset gerak
 - **Bisa tegak dan mendatar.** Putar HP untuk video landscape, atau kunci arahnya di pengaturan
+- **Zoom** sampai 4x dengan dua jari
+- **Tetap di atas aplikasi lain** dalam jendela kecil, dengan kamera tetap menyala. Ketuk tombol jendela di atas
 - **Geser gambarnya** ke kiri atau kanan untuk mengganti filter, atau tahan untuk melihat aslinya
 
 ### Cara memasang
 
 1. Unduh `Utakaze-Camera.apk` dari halaman [Releases](../../releases/latest) di HP Anda, lalu buka. Izinkan browser memasang aplikasi kalau Android bertanya.
-2. Buka aplikasinya dan izinkan kamera.
+2. Buka aplikasinya, pilih **Kamera**, lalu izinkan kamera.
 3. Ketuk **Belum ada lagu** di atas, lalu **Buka pengaturan izin**, dan nyalakan Utakaze. Android hanya memberi tahu lagu yang sedang diputar kepada aplikasi dengan izin akses notifikasi. Utakaze tidak membaca atau menyimpan notifikasi Anda.
 
 Kalau pilihan di langkah 3 abu-abu atau ditolak, buka info aplikasi, tekan titik tiga di kanan atas, lalu pilih **Izinkan setelan terbatas**. Android meminta ini untuk aplikasi dari luar Play Store.
@@ -185,18 +191,20 @@ Yang perlu diketahui:
 
 - Perlu Android 8 atau lebih baru, dengan Android System WebView dan Chrome yang sudah diperbarui.
 - Android tidak mengizinkan aplikasi merekam suara Spotify langsung. Putar lagunya lewat pengeras suara supaya terdengar mikrofon, atau tambahkan lagunya nanti di aplikasi edit video.
+- Android tidak mengizinkan aplikasi menjadi kamera untuk aplikasi lain. Untuk menampilkan Utakaze di Discord, Zoom, atau WhatsApp di HP, pakai berbagi layar. Di komputer, pakai kamera virtualnya.
 - Orang dan wajah dikenali di HP Anda. Yang dikirim ke LRCLIB hanya judul, artis, album, dan panjang lagunya.
 
 ## Utakaze Camera untuk iPhone
 
 Versi iPhone berjalan di Safari, jadi tidak perlu mengunduh apa pun dari App Store. Filter, cahaya, color grading, latar kabur, aksesori 3D, efek lirik, dan editornya sama. Versi ini masih baru dan belum dicoba di banyak iPhone.
 
-1. Buka **[redjri.github.io/utakaze/camera](https://redjri.github.io/utakaze/camera/)** di Safari dan izinkan kamera. Perlu iOS 16.4 atau lebih baru.
+1. Buka **[redjri.github.io/utakaze/camera](https://redjri.github.io/utakaze/camera/)** di Safari, pilih **Kamera**, lalu izinkan kamera. Perlu iOS 16.4 atau lebih baru.
 2. Tekan tombol Bagikan, lalu pilih **Tambah ke Layar Utama**. Sesudah itu Utakaze terbuka seperti aplikasi biasa, bahkan tanpa internet.
 3. Ketuk **Belum ada lagu**, cari lagunya, putar, lalu ketuk baris yang sedang dinyanyikan. Liriknya mengikuti dari situ.
 
 Yang perlu diketahui:
 
+- Jendela yang tetap di atas aplikasi lain hanya ada di Android. iPhone mematikan kamera saat Anda keluar dari Safari.
 - iPhone tidak memberi tahu aplikasi lain lagu apa yang sedang diputar di Spotify, jadi lagunya dipilih sendiri.
 - Untuk menyimpan foto atau video, tekan **Simpan**, lalu pilih Simpan Gambar atau Simpan Video.
 - iPhone bisa menghentikan lagu saat mikrofon merekam. Untuk video bersuara, putar lagunya dari perangkat lain.
@@ -240,7 +248,7 @@ Cara menerbitkan versi baru:
 
 1. Naikkan `version` di `Cargo.toml`, lalu susun semua aplikasinya.
 2. Push kodenya. Versi iPhone langsung diperbarui dari `docs/camera/`.
-3. Buat release dengan tag `v` dan nomor versinya, misalnya `v0.21.0`, lalu lampirkan berkas dengan nama persis ini: `Utakaze.exe`, `Utakaze-Camera.exe`, dan `Utakaze-Camera.apk`. Aplikasi yang sudah terpasang akan menemukannya dalam beberapa jam.
+3. Buat release dengan tag `v` dan nomor versinya, misalnya `v0.22.0`, lalu lampirkan berkas dengan nama persis ini: `Utakaze.exe`, `Utakaze-Camera.exe`, dan `Utakaze-Camera.apk`. Aplikasi yang sudah terpasang akan menemukannya dalam beberapa jam.
 
 Semua kode di luar `src/win/` tidak bergantung pada Windows, jadi bisa diuji tanpa membuka jendela:
 

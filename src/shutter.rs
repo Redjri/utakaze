@@ -9,6 +9,9 @@ pub enum Button {
     Record,
     Timer,
     Menu,
+    /// Memperbesar dan memperkecil gambarnya. Lewat roda mouse atau keyboard, jadi tidak digambar.
+    Closer,
+    Farther,
 }
 
 /// Letak tombol: tengahnya dan jari-jarinya, dalam piksel jendela.
@@ -154,6 +157,7 @@ impl Shutter {
                         canvas.rounded(x + dx - 1.1 * u, y + dy - 1.1 * u, 2.2 * u, 2.2 * u, 1.1 * u, WHITE, 1.0);
                     }
                 }
+                Button::Closer | Button::Farther => {}
             }
         }
         self.canvas.fade(now.shown.min(1.0));

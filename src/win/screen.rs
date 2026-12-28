@@ -1,7 +1,7 @@
 //! Jendela kamera. Berjalan di thread sendiri, supaya gambarnya tidak berhenti saat digeser.
 use super::{core::Message, ui, unix_ms, Mailbox, Window};
 use crate::{settings::Color, shutter::{self, Button}, stage::{develop, Stage}};
-use std::sync::{atomic::{AtomicI32, AtomicU64, Ordering::Relaxed}, mpsc, Arc};
+use std::{cell::Cell, sync::{atomic::{AtomicI32, AtomicU64, Ordering::Relaxed}, mpsc, Arc}};
 use windows::{
     core::{w, PCWSTR},
     Win32::{
@@ -20,6 +20,8 @@ struct Memory {
     before: Option<WINDOWPLACEMENT>,
     mailbox: Mailbox,
     pointer: Arc<Pointer>,
+    /// Putaran roda mouse yang belum genap satu langkah.
+    wheel: Cell<i32>,
 }
 
 /// Letak mouse di jendela kamera, dan kapan terakhir digerakkan (milidetik Unix).
@@ -67,7 +69,7 @@ pub fn open(main: Window, mailbox: Mailbox) -> Option<(Window, Arc<Pointer>)> {
         let mut area = RECT { left: 0, top: 0, right: width, bottom: width * 9 / 16 };
         let _ = AdjustWindowRect(&mut area, WS_OVERLAPPEDWINDOW, false);
         let (width, height) = (area.right - area.left, area.bottom - area.top);
-        let memory = Box::into_raw(Box::new(Memory { main, before: None, mailbox, pointer: shared }));
+        let memory = Box::into_raw(Box::new(Memory { main, before: None, mailbox, pointer: shared, wheel: Cell::new(0) }));
         let window = CreateWindowExW(Default::default(), CLASS, w!("Utakaze Camera"), WS_OVERLAPPEDWINDOW,
             work.left + margin(work, scale, width), work.top + (free_y - height).max(0) / 2, width, height, None, None, Some(instance), Some(memory as _));
         let Ok(window) = window else {
@@ -136,15 +138,32 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
         WM_MOUSEMOVE => {
             let pointer = &(*memory).pointer;
             // Windows juga mengirim pesan ini tanpa gerakan
-            if (pointer.x.swap(point.0, Relaxed), pointer.y.swap(point.1, Relaxed)) != point {
+            let old = (pointer.x.swap(point.0, Relaxed), pointer.y.swap(point.1, Relaxed));
+            if old != point {
+                // Gambarnya sedang ditarik
+                if GetCapture() == window {
+                    (*memory).mailbox.send(Message::Pan(point.0 - old.0, point.1 - old.1));
+                }
                 pointer.moved.store(unix_ms() as u64, Relaxed);
             }
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if button().is_some() => button().into_iter().for_each(press),
+        WM_LBUTTONDOWN => { SetCapture(window); }
+        WM_LBUTTONUP => { let _ = ReleaseCapture(); }
         WM_KEYDOWN if w.0 == VK_SPACE.0 as usize => if first { press(Button::Photo) },
         WM_KEYDOWN if w.0 == VK_R.0 as usize => if first { press(Button::Record) },
         WM_KEYDOWN if w.0 == VK_LEFT.0 as usize => press(Button::Previous),
         WM_KEYDOWN if w.0 == VK_RIGHT.0 as usize => press(Button::Next),
+        WM_KEYDOWN if [VK_OEM_PLUS.0, VK_ADD.0].contains(&(w.0 as u16)) => press(Button::Closer),
+        WM_KEYDOWN if [VK_OEM_MINUS.0, VK_SUBTRACT.0].contains(&(w.0 as u16)) => press(Button::Farther),
+        WM_MOUSEWHEEL => {
+            // Touchpad mengirim langkah kecil-kecil, jadi dikumpulkan dulu
+            let wheel = &(*memory).wheel;
+            let turned = wheel.get() + (w.0 >> 16 & 0xffff) as i16 as i32;
+            let steps = turned / 60;
+            wheel.set(turned - steps * 60);
+            (0..steps.abs()).for_each(|_| press(if steps > 0 { Button::Closer } else { Button::Farther }));
+        }
         WM_LBUTTONDBLCLK => toggle_full(window, &mut *memory),
         WM_KEYDOWN if w.0 == VK_F11.0 as usize => toggle_full(window, &mut *memory),
         WM_KEYDOWN if w.0 == VK_ESCAPE.0 as usize && (*memory).before.is_some() => toggle_full(window, &mut *memory),

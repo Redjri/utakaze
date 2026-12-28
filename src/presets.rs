@@ -1,5 +1,5 @@
 //! Tema, preset warna, dan preset animasi. Untuk menambah preset, tambahkan satu baris.
-use crate::settings::{Animation, Color, Decor, Settings, Theme};
+use crate::settings::{Animation, Color, Decor, Extra, Glasses, Hat, Settings, Theme};
 
 pub struct ThemePreset {
     pub theme: Theme,
@@ -85,6 +85,15 @@ pub fn panel(theme: Theme) -> Color {
         Theme::Bulan => 0x191624,
     })
 }
+
+/// Aksesori yang serasi, dipasang sekaligus.
+pub const OUTFITS: &[(&str, Hat, Glasses, Extra)] = &[
+    ("Bebek", Hat::Duck, Glasses::Duck, Extra::Duck),
+    ("Anak bebek", Hat::Duckling, Glasses::Off, Extra::Blush),
+    ("Love", Hat::Love, Glasses::Hearts, Extra::Love),
+    ("Hati melayang", Hat::Halo, Glasses::Off, Extra::Love),
+    ("Kucing", Hat::Cat, Glasses::Off, Extra::Whiskers),
+];
 
 pub struct AnimationPreset {
     pub name: &'static str,

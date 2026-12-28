@@ -690,7 +690,7 @@ const HELP: &[(&str, &str)] = &[
 ];
 
 const CAMERA_PRIVACY: &str = "Gambar kamera hanya diolah di komputer ini dan tidak dikirim ke mana pun. Foto dan video baru disimpan kalau Anda menekan tombolnya. Aplikasi lain hanya melihatnya kalau Anda memilih kamera virtualnya di sana.";
-const CAMERA_KEYS: &str = "Spasi mengambil foto. R mulai dan berhenti merekam. Panah kiri dan kanan mengganti filter. F11 atau klik dua kali untuk layar penuh. Klik kanan membuka pengaturan.";
+const CAMERA_KEYS: &str = "Spasi mengambil foto. R mulai dan berhenti merekam. Panah kiri dan kanan mengganti filter. Roda mouse atau tombol + dan - untuk zoom. Tarik gambarnya untuk menggeser. F11 atau klik dua kali untuk layar penuh. Klik kanan membuka pengaturan.";
 
 /// Tanya jawab di Utakaze Camera.
 const CAMERA_HELP: &[(&str, &str)] = &[
@@ -785,6 +785,7 @@ impl Panel<'_> {
         }
         self.y += self.p.paragraph(view.camera.message(), self.x + VALUES, self.y + 1.0, self.width - VALUES, 12.0, self.colors.soft) + 6.0;
         self.switch("Cermin", settings.mirror, |s| s.mirror = !s.mirror);
+        self.slider("Zoom", settings.camera_zoom, (1.0, 4.0, 0.1), "x", |s, v| s.camera_zoom = v);
         self.rule();
         self.folded("Efek", Effect::ALL, settings.effect, Effect::label, |s, v| s.effect = v);
         self.hint(match settings.effect {
@@ -859,6 +860,7 @@ impl Panel<'_> {
         }
         self.slider("Gelapkan latar", settings.dim, (0.0, 80.0, 1.0), "%", |s, v| s.dim = v);
         self.rule();
+        self.outfits(settings);
         self.folded("Kepala", Hat::ALL, settings.hat, Hat::label, |s, v| s.hat = v);
         self.folded("Kacamata", Glasses::ALL, settings.glasses, Glasses::label, |s, v| s.glasses = v);
         self.folded("Hiasan wajah", Extra::ALL, settings.extra, Extra::label, |s, v| s.extra = v);
@@ -1053,6 +1055,23 @@ impl Panel<'_> {
             }
             self.word(label(value), x, self.y, value == current);
             self.edit(Rect::new(x - 9.0, self.y, width + 18.0, 30.0), move |s| set(s, value));
+            x += width + 18.0;
+        }
+        self.y += ROW + 2.0;
+    }
+
+    /// Topi, kacamata, dan hiasan wajah yang serasi, dipasang dengan satu klik.
+    fn outfits(&mut self, settings: &Settings) {
+        self.name("Setelan");
+        let mut x = self.x + VALUES;
+        for (name, hat, glasses, extra) in crate::presets::OUTFITS {
+            let width = self.p.width(t(name), 14.0);
+            if x + width > self.x + self.width {
+                x = self.x + VALUES;
+                self.y += 30.0;
+            }
+            self.word(name, x, self.y, (settings.hat, settings.glasses, settings.extra) == (*hat, *glasses, *extra));
+            self.edit(Rect::new(x - 9.0, self.y, width + 18.0, 30.0), move |s| (s.hat, s.glasses, s.extra) = (*hat, *glasses, *extra));
             x += width + 18.0;
         }
         self.y += ROW + 2.0;
@@ -1268,7 +1287,7 @@ pub(crate) mod tests {
         };
         // Nama diri dan istilah yang memang sama di kedua bahasa
         let same = ["Zen Maru", "Zen Kaku", "Shippori", "Segoe UI", "Georgia", "Font", "Normal", "Floating", "Cinematic", "Compact", "Utakaze", "Camera", "Halo", "Spiral", "Atom", "Tornado", "Bubble chat", "Filter", "Pastel", "Film", "Noir", "Polaroid", "Scrapbook", "Mint", "Color grading", "Headphone", "HD", "Full HD", "Sakura",
-            "Lavender", "Aurora", "Splash", "Neon", "Domino", "Puzzle", "Matcha", "Mint", "Retro", "Music edit", "Hype", "Error 404", "Glitch", "Zoom", "Shake", "Spotify", "YouTube Music", "Indonesia", "English"];
+            "Lavender", "Aurora", "Splash", "Neon", "Domino", "Puzzle", "Matcha", "Mint", "Retro", "Music edit", "Hype", "Error 404", "Glitch", "Zoom", "Shake", "Spotify", "YouTube Music", "Indonesia", "English", "Love"];
         let (indonesian, english) = (draw_all(Language::Indonesia), draw_all(Language::English));
         crate::language::set(Language::Indonesia);
         for text in english {

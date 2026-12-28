@@ -10,6 +10,8 @@ import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
+import android.util.Rational;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.PermissionRequest;
@@ -39,6 +41,9 @@ public class MainActivity extends Activity {
     private WebView web;
     private PermissionRequest waiting;
     private ValueCallback<Uri[]> picking;
+    /** Bentuk gambar kameranya, dan apakah ikut melayang setiap pengguna pindah aplikasi. */
+    private Rational shape = new Rational(9, 16);
+    private boolean follow;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -116,6 +121,73 @@ public class MainActivity extends Activity {
             waiting = request;
             requestPermissions(missing.toArray(new String[0]), ASK_MEDIA);
         }
+    }
+
+    // ---------- Jendela kecil di atas aplikasi lain (gambar dalam gambar) ----------
+    // Pustaka yang dipakai menyusun lebih tua dari fitur ini, jadi dipanggil lewat namanya.
+
+    static boolean canFloat() {
+        return now != null && now.getPackageManager().hasSystemFeature("android.software.picture_in_picture");
+    }
+
+    void setShape(int width, int height, boolean always) {
+        // Android hanya menerima bentuk dari 1:2,39 sampai 2,39:1
+        shape = width > height * 2.3 ? new Rational(23, 10) : height > width * 2.3 ? new Rational(10, 23) : new Rational(width, height);
+        follow = always;
+        if (isFloating()) {
+            try {
+                Object params = shapeParams();
+                Activity.class.getMethod("setPictureInPictureParams", params.getClass()).invoke(this, params);
+            } catch (Exception old) {
+                Log.w("Utakaze", old);
+            }
+        }
+    }
+
+    boolean enterFloat() {
+        try {
+            Object params = shapeParams();
+            return (Boolean) Activity.class.getMethod("enterPictureInPictureMode", params.getClass()).invoke(this, params);
+        } catch (Exception refused) {
+            // Dimatikan pengguna di pengaturan, atau HP-nya tidak mendukung
+            Log.w("Utakaze", refused);
+            return false;
+        }
+    }
+
+    private Object shapeParams() throws Exception {
+        Class<?> kind = Class.forName("android.app.PictureInPictureParams$Builder");
+        Object builder = kind.newInstance();
+        kind.getMethod("setAspectRatio", Rational.class).invoke(builder, shape);
+        return kind.getMethod("build").invoke(builder);
+    }
+
+    private boolean isFloating() {
+        try {
+            return (Boolean) Activity.class.getMethod("isInPictureInPictureMode").invoke(this);
+        } catch (Exception old) {
+            return false;
+        }
+    }
+
+    /** Dipanggil Android 8 ke atas. */
+    public void onPictureInPictureModeChanged(boolean small) {
+        tell("window.floating && floating(" + small + ")");
+    }
+
+    /** Pengguna menekan tombol beranda atau pindah aplikasi. */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (follow && waiting == null && canFloat()) {
+            enterFloat();
+        }
+    }
+
+    /** Membuka galeri atau pengaturan dari sini bukan pindah aplikasi. */
+    @Override
+    public void startActivityForResult(Intent intent, int code, Bundle options) {
+        super.startActivityForResult(intent.addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION), code, options);
     }
 
     /** Membuka galeri untuk mode edit. Aplikasi hanya bisa membaca foto dan video yang dipilih. */
@@ -213,9 +285,16 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         // Jendela izin juga menjeda aplikasi. Kameranya jangan ditutup, karena justru sedang diminta.
-        if (waiting == null) {
+        // Jendela kecil di atas aplikasi lain juga tetap berjalan.
+        if (waiting == null && !isFloating()) {
             web.onPause();
         }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        web.onPause();
     }
 
     @Override

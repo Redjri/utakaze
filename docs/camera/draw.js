@@ -2,12 +2,14 @@
 // Urutan dan rumusnya sama dengan versi Windows (src/look.rs dan src/wear/shape.rs).
 
 const QUAD = `#version 300 es
-in vec2 corner; uniform vec4 box; uniform float up; out vec2 uv; out vec2 inside;
-void main() { inside = corner; uv = box.xy + corner * box.zw; vec2 p = uv * 2.0 - 1.0; gl_Position = vec4(p.x, up > 0.5 ? -p.y : p.y, 0, 1); }`;
+in vec2 corner; uniform vec4 box; uniform float up; uniform vec4 move; uniform float wide; out vec2 uv; out vec2 inside;
+void main() { inside = corner; uv = box.xy + corner * box.zw;
+  if (move.z > 0.0) { vec2 d = (uv - 0.5) * vec2(wide, 1) * move.z; float s = sin(move.w), c = cos(move.w); uv = move.xy + vec2(d.x * c - d.y * s, d.x * s + d.y * c) / vec2(wide, 1); }
+  vec2 p = uv * 2.0 - 1.0; gl_Position = vec4(p.x, up > 0.5 ? -p.y : p.y, 0, 1); }`;
 
 const COVER = `
-uniform sampler2D video, edges, gear; uniform float mirror, hasPerson;
-vec3 camera(vec2 at) { return texture(video, vec2(mirror > 0.5 ? 1.0 - at.x : at.x, at.y)).rgb; }
+uniform sampler2D video, edges, gear; uniform float mirror, hasPerson, near; uniform vec2 aim;
+vec3 camera(vec2 at) { at = (at - 0.5) / near + aim; return texture(video, vec2(mirror > 0.5 ? 1.0 - at.x : at.x, at.y)).rgb; }
 float personAt(vec3 color, vec2 at) {
   if (hasPerson < 0.5) return 0.0;
   vec2 ab = texture(edges, at).rg;
@@ -192,6 +194,8 @@ export class Painter {
     if (at.up) gl.uniform1f(at.up, target ? 0 : 1);
     if (at.box) gl.uniform4f(at.box, 0, 0, 1, 1);
     if (at.mirror) gl.uniform1f(at.mirror, this.mirror ? 1 : 0);
+    if (at.near) gl.uniform1f(at.near, this.zoom ?? 1);
+    if (at.aim) gl.uniform2f(at.aim, ...this.aim ?? [0.5, 0.5]);
     if (at.hasPerson) gl.uniform1f(at.hasPerson, this.hasPerson ? 1 : 0);
     const all = { video: this.videos[0], edges: this.edges, gear: this.gearReady ? this.targets.gear.texture : this.empty, ...textures };
     Object.keys(all).filter(key => at[key]).forEach((key, i) => {
@@ -354,12 +358,15 @@ export class Painter {
     gl.bindVertexArray(this.quad);
   }
 
-  piece(pixels, x, y, w, h, behind) {
+  /** `move` = letak, ukuran, dan putaran pilihan pengguna, atau kosong. */
+  piece(pixels, x, y, w, h, behind, move) {
     const gl = this.gl, [width, height] = this.pieceSize;
     gl.bindTexture(gl.TEXTURE_2D, this.word);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
     gl.uniform4f(this.pieceAt.box, x / width, y / height, w / width, h / height);
     gl.uniform1f(this.pieceAt.behind, behind);
+    gl.uniform4f(this.pieceAt.move, ...move ? [move.x, move.y, move.size, move.turn] : [0, 0, 0, 0]);
+    gl.uniform1f(this.pieceAt.wide, width / height);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 

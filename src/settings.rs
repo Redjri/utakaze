@@ -32,9 +32,9 @@ options!(Effect { Off = "off", "Mati"; Ring = "ring", "Cincin"; Halo = "halo", "
 options!(Filter { Off = "off", "Asli"; Vivid = "vivid", "Cerah"; Warm = "warm", "Hangat"; Cool = "cool", "Sejuk"; Sunset = "sunset", "Senja"; Pastel = "pastel", "Pastel"; Faded = "faded", "Pudar"; Film = "film", "Film"; Retro = "retro", "Retro"; Coffee = "coffee", "Kopi"; Mono = "mono", "Hitam putih"; Noir = "noir", "Noir"; Neon = "neon", "Malam neon"; Drama = "drama", "Dramatis"; });
 options!(Backdrop { Plain = "plain", "Asli"; Blur = "blur", "Kabur"; Gray = "gray", "Hitam putih"; Theme = "theme", "Warna tema"; });
 options!(Cutout { Auto = "auto", "Otomatis"; Green = "green", "Layar hijau"; });
-options!(Hat { Off = "off", "Tanpa"; Cap = "cap", "Topi"; Beanie = "beanie", "Kupluk"; Straw = "straw", "Topi jerami"; Party = "party", "Topi pesta"; Crown = "crown", "Mahkota"; Flowers = "flowers", "Mahkota bunga"; Cat = "cat", "Telinga kucing"; Bunny = "bunny", "Telinga kelinci"; Headphones = "headphones", "Headphone"; });
-options!(Glasses { Off = "off", "Tanpa"; Round = "round", "Bulat"; Dark = "dark", "Hitam"; Hearts = "hearts", "Hati"; Stars = "stars", "Bintang"; Pixel = "pixel", "Piksel"; });
-options!(Extra { Off = "off", "Tanpa"; Blush = "blush", "Pipi merona"; Sparkle = "sparkle", "Bintang kecil"; Bandage = "bandage", "Plester"; Whiskers = "whiskers", "Kumis kucing"; Mustache = "mustache", "Kumis"; });
+options!(Hat { Off = "off", "Tanpa"; Cap = "cap", "Topi"; Beanie = "beanie", "Kupluk"; Straw = "straw", "Topi jerami"; Party = "party", "Topi pesta"; Crown = "crown", "Mahkota"; Flowers = "flowers", "Mahkota bunga"; Cat = "cat", "Telinga kucing"; Bunny = "bunny", "Telinga kelinci"; Headphones = "headphones", "Headphone"; Duck = "duck", "Topi bebek"; Duckling = "duckling", "Anak bebek"; Love = "love", "Bando hati"; Halo = "halo", "Hati melayang"; });
+options!(Glasses { Off = "off", "Tanpa"; Round = "round", "Bulat"; Dark = "dark", "Hitam"; Hearts = "hearts", "Hati"; Stars = "stars", "Bintang"; Pixel = "pixel", "Piksel"; Duck = "duck", "Kacamata bebek"; });
+options!(Extra { Off = "off", "Tanpa"; Blush = "blush", "Pipi merona"; Sparkle = "sparkle", "Bintang kecil"; Bandage = "bandage", "Plester"; Whiskers = "whiskers", "Kumis kucing"; Mustache = "mustache", "Kumis"; Duck = "duck", "Paruh bebek"; Love = "love", "Pipi hati"; });
 options!(Frame { Off = "off", "Tanpa"; Polaroid = "polaroid", "Polaroid"; Film = "film", "Rol film"; Round = "round", "Sudut bulat"; Tape = "tape", "Selotip"; Notebook = "notebook", "Buku catatan"; Stamp = "stamp", "Perangko"; Check = "check", "Kotak-kotak"; Ribbon = "ribbon", "Pita"; Sakura = "sakura", "Sakura"; Night = "night", "Langit malam"; Neon = "neon", "Neon"; Window = "window", "Jendela retro"; });
 options!(Tone { Cream = "cream", "Krem"; White = "white", "Putih"; Black = "black", "Hitam"; Pink = "pink", "Merah muda"; Blue = "blue", "Biru"; Mint = "mint", "Mint"; Lilac = "lilac", "Ungu muda"; });
 options!(Scraps { Off = "off", "Tanpa"; Scrapbook = "scrapbook", "Scrapbook"; Garden = "garden", "Taman"; Dream = "dream", "Mimpi"; Sweet = "sweet", "Manis"; Music = "music", "Musik"; Doodle = "doodle", "Coretan"; });
@@ -159,6 +159,8 @@ pub struct Settings {
     pub hat: Hat,
     pub glasses: Glasses,
     pub extra: Extra,
+    /// Perbesaran gambar kamera, 1 sampai 4 kali.
+    pub camera_zoom: f32,
     /// Ukuran foto dan video.
     pub quality: Quality,
     pub timer: Timer,
@@ -240,6 +242,7 @@ impl Default for Settings {
             hat: Hat::Off,
             glasses: Glasses::Off,
             extra: Extra::Off,
+            camera_zoom: 1.0,
             quality: Quality::Hd,
             timer: Timer::Off,
             sound: Sound::Song,
@@ -275,6 +278,7 @@ impl Settings {
             (&mut self.depth, 0.0, 100.0),
             (&mut self.decor_amount, 3.0, 30.0),
             (&mut self.decor_size, 50.0, 250.0),
+            (&mut self.camera_zoom, 1.0, 4.0),
             (&mut self.dim, 0.0, 80.0),
             (&mut self.filter_amount, 0.0, 100.0),
             (&mut self.exposure, -100.0, 100.0),

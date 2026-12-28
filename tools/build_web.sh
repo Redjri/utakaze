@@ -10,7 +10,7 @@ find $OUT -maxdepth 1 -type f -delete
 mkdir -p $OUT/fonts
 cp android/web/* $OUT/
 cp android/core/target/wasm32-unknown-unknown/release/utakaze_phone.wasm $OUT/utakaze.wasm
-cp assets/fonts/{zen-kaku-gothic-new,anton,pacifico,caveat,bangers,permanent-marker,press-start-2p}-*.ttf assets/fonts/LICENSE-{zen-kaku-gothic-new,anton,pacifico,caveat,bangers,permanent-marker,press-start-2p}.txt $OUT/fonts/
+cp assets/fonts/{zen-kaku-gothic-new,anton,pacifico,caveat,bangers,permanent-marker,press-start-2p}-*.ttf assets/fonts/shippori-mincho-600.ttf assets/fonts/LICENSE-shippori-mincho.txt assets/fonts/LICENSE-{zen-kaku-gothic-new,anton,pacifico,caveat,bangers,permanent-marker,press-start-2p}.txt $OUT/fonts/
 rsvg-convert -w 512 -h 512 assets/icon/utakaze.svg -o $OUT/icon-512.png
 # iPhone membuat sudutnya sendiri dan mengganti bagian bening dengan hitam, jadi latarnya diisi
 rsvg-convert -w 180 -h 180 -b '#182126' assets/icon/utakaze.svg -o $OUT/icon-180.png

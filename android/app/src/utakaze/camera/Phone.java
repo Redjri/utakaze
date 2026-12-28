@@ -35,8 +35,11 @@ import java.net.URL;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -78,6 +81,39 @@ public class Phone {
     @JavascriptInterface
     public void click() {
         sounds.play(MediaActionSound.SHUTTER_CLICK);
+    }
+
+    @JavascriptInterface
+    public boolean canFloat() {
+        return MainActivity.canFloat();
+    }
+
+    /** Bentuk gambar kamera, dan apakah ikut melayang setiap pindah aplikasi. */
+    @JavascriptInterface
+    public void shape(final int width, final int height, final boolean always) {
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                ((MainActivity) activity).setShape(width, height, always);
+            }
+        });
+    }
+
+    /** Menjadi jendela kecil di atas aplikasi lain. Salah kalau tidak diizinkan. */
+    @JavascriptInterface
+    public boolean shrink() {
+        FutureTask<Boolean> task = new FutureTask<Boolean>(new Callable<Boolean>() {
+            @Override
+            public Boolean call() {
+                return ((MainActivity) activity).enterFloat();
+            }
+        });
+        activity.runOnUiThread(task);
+        try {
+            return task.get(2, TimeUnit.SECONDS);
+        } catch (Exception slow) {
+            return false;
+        }
     }
 
     /** Arah layar: "auto" mengikuti HP, "tall" tegak, "wide" mendatar, "hold" tetap seperti sekarang. */

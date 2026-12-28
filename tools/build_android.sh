@@ -21,17 +21,28 @@ fi
 cp android/core/target/wasm32-unknown-unknown/release/utakaze_phone.wasm $OUT/assets/www/utakaze.wasm
 cp android/web/* $OUT/assets/www/
 rm $OUT/assets/www/sw.js $OUT/assets/www/manifest.webmanifest # hanya untuk versi iPhone dan browser
-cp assets/fonts/{zen-kaku-gothic-new,anton,pacifico,caveat,bangers,permanent-marker,press-start-2p}-*.ttf assets/fonts/LICENSE-{zen-kaku-gothic-new,anton,pacifico,caveat,bangers,permanent-marker,press-start-2p}.txt $OUT/assets/www/fonts/
+cp assets/fonts/{zen-kaku-gothic-new,anton,pacifico,caveat,bangers,permanent-marker,press-start-2p}-*.ttf assets/fonts/shippori-mincho-600.ttf assets/fonts/LICENSE-shippori-mincho.txt assets/fonts/LICENSE-{zen-kaku-gothic-new,anton,pacifico,caveat,bangers,permanent-marker,press-start-2p}.txt $OUT/assets/www/fonts/
 
 echo "2. Bagian Java"
-aapt package -f -m -J $OUT/gen -M android/app/AndroidManifest.xml -S android/app/res -I "$SDK"
+# Pustaka Android 23 belum mengenal supportsPictureInPicture (Android 7 ke atas). Saat menyusun dipakai atribut
+# benar/salah lain yang nomornya paling besar, lalu nomornya diganti di manifes jadinya.
+OLD=supportsLaunchVoiceAssistFromKeyguard
+sed "s/supportsPictureInPicture/$OLD/" android/app/AndroidManifest.xml > $OUT/AndroidManifest.xml
+aapt package -f -m -J $OUT/gen -M $OUT/AndroidManifest.xml -S android/app/res -I "$SDK"
 javac -nowarn -source 8 -target 8 -Xlint:-options -bootclasspath "$SDK" -d $OUT/classes $(find android/app/src $OUT/gen -name '*.java')
 dalvik-exchange --dex --min-sdk-version=26 --output=$OUT/classes.dex $OUT/classes
 
 echo "3. APK"
-aapt package -f -M android/app/AndroidManifest.xml -S android/app/res -A $OUT/assets -I "$SDK" -0 arsc -0 wasm \
+aapt package -f -M $OUT/AndroidManifest.xml -S android/app/res -A $OUT/assets -I "$SDK" -0 arsc -0 wasm \
   --version-name "$VERSION" --version-code "$CODE" -F $OUT/plain.apk
-(cd $OUT && aapt add plain.apk classes.dex > /dev/null)
+(cd $OUT && mkdir -p made && unzip -qo plain.apk AndroidManifest.xml -d made && aapt remove plain.apk AndroidManifest.xml && python3 - << 'END'
+from struct import pack
+data = open('made/AndroidManifest.xml', 'rb').read()
+old, new = pack('<I', 0x010104f1), pack('<I', 0x010104f7)
+assert data.count(old) == 1, 'nomor atributnya tidak ditemukan'
+open('made/AndroidManifest.xml', 'wb').write(data.replace(old, new))
+END
+cd made && aapt add ../plain.apk AndroidManifest.xml > /dev/null && cd .. && aapt add plain.apk classes.dex > /dev/null)
 zipalign -f 4 $OUT/plain.apk $OUT/aligned.apk
 if [ ! -f $KEY ]; then
   # Kunci ini milik Anda. HP hanya mau memperbarui aplikasi yang ditandatangani kunci yang sama.

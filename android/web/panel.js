@@ -1,7 +1,8 @@
 // Panel di atas tombol: filter, cahaya, warna, latar, aksesori, lirik, lagu, dan pengaturan.
-import { canHear, change, changeOwn, chooseSong, core, isFilming, LIGHT, menu, openCamera, own, painter, pauseSong, phone, playDemo, searchSongs, settings, song, songPlace, startSong, t, video, writeAll } from './app.js';
+import { canHear, change, changeOwn, chooseSong, core, floatNow, isFilming, LIGHT, menu, openCamera, own, painter, pauseSong, phone, playDemo, searchSongs, settings, song, songPlace, startSong, t, video, writeAll } from './app.js';
 import { checkUpdate, state, version } from './update.js';
-import { pickFiles, saveItems } from './app.js';
+import { groupOf, PAGE_NAMES, pickFiles, saveItems, turnTo } from './app.js';
+import { homePages, isHome } from './home.js';
 import { board, edit, isMovie, movies, remove, seek, shift } from './edit.js';
 import * as layer from './layer.js';
 
@@ -53,7 +54,10 @@ function slide(text, name, min, max, { hue = false, step = 1, unit = '' } = {}) 
   paint();
 }
 
+const clearItems = () => { if (layer.items.length) add('button', { className: 'quiet', textContent: t('Hapus semua stiker dan teks', 'Remove all stickers and text'), onclick: () => { layer.setItems([]); saveItems(); again(); } }); };
 const again = () => refreshPanel(current);
+// Di mode edit, gambarnya menyesuaikan diri dengan tinggi panel
+new ResizeObserver(() => document.body.style.setProperty('--sheet', panel.offsetHeight + 'px')).observe(panel);
 
 // ---------- Gambar kecil di pilihan filter dan aksesori ----------
 /** Potongan gambar kamera sekarang, lalu diwarnai memakai tabel dari inti Rust. */
@@ -166,7 +170,7 @@ function ownSong() {
   else if (found === 'failed') about(t('Tidak bisa mencari. Periksa internet Anda.', 'Could not search. Check your internet.'));
   else if (found && !found.length) about(t('Tidak ada lirik yang punya waktu untuk lagu itu.', 'There are no timed lyrics for that song.'));
   else if (found) for (const record of found) {
-    const row = add('button', { className: 'list', textContent: record.trackName, onclick: async () => { const wait = chooseSong(record); again(); await wait; again(); } });
+    const row = add('button', { className: 'list', textContent: record.trackName, onclick: async () => { const wait = chooseSong(record); again(); await wait; if (edit.on && song.lines.length) { const first = song.lines.find(line => line.text.trim()); startSong(first.time, endOf(first)); layer.choose(layer.lyric); } again(); } });
     const time = Math.round(record.duration);
     add('small', { textContent: `${record.artistName}, ${Math.floor(time / 60)}:${String(time % 60).padStart(2, '0')}` }, row);
   }
@@ -252,6 +256,7 @@ const stickerTile = key => { const tile = Object.assign(document.createElement('
 const INKS = ['#ffffff', '#1b1d22', '#e9a877', '#e8566f', '#f6c445', '#7fae84', '#7da7e0', '#b79be0'];
 
 const PAGES = {
+  ...homePages({ add, title, about }),
   crop() {
     title(t('Bentuk', 'Shape'));
     ratios();
@@ -293,7 +298,6 @@ const PAGES = {
     papers();
   },
   sticker() {
-    const { chosen } = layer;
     title(t('Susunan siap pakai', 'Ready-made sets'));
     picks(menu.scraps.slice(1).map(([key, names]) => [key, label(names)]), null, key => {
       const set = menu.scraps.find(([name]) => name === key)[2];
@@ -302,7 +306,12 @@ const PAGES = {
     });
     title(t('Stiker', 'Stickers'));
     picks(menu.stickers.map(([key, names]) => [key, label(names)]), null, key => { layer.add({ key }); saveItems(); }, stickerTile);
+    if (edit.on) return clearItems();
     title(t('Teks', 'Text'));
+    PAGES.text();
+  },
+  text() {
+    const { chosen } = layer;
     const text = add('textarea', { value: chosen?.text ?? '', placeholder: t('Tulis sesuatu', 'Write something'), maxLength: 200 });
     let item = chosen?.text ? chosen : null;
     text.oninput = () => {
@@ -342,6 +351,9 @@ const PAGES = {
     about(t('Latarnya dipisahkan dari orangnya di HP ini, tanpa internet.', 'You are separated from the backdrop on this phone, without internet.'));
   },
   gear() {
+    title(t('Setelan', 'Outfits'));
+    const same = menu.outfits.find(([, outfit]) => Object.entries(outfit).every(([name, value]) => settings[name] === value));
+    picks([[null, t('Tanpa', 'None')], ...menu.outfits.map(outfit => [outfit, label(outfit[0])])], same ?? (settings.hat + settings.glasses + settings.extra === 'offoffoff' ? null : 0), outfit => { change(outfit ? outfit[1] : { hat: 'off', glasses: 'off', extra: 'off' }); again(); });
     for (const [name, text] of [['hat', t('Kepala', 'Head')], ['glasses', t('Kacamata', 'Glasses')], ['extra', t('Wajah', 'Face')]]) {
       title(text);
       picks(menu[name].map(([value, names]) => [value, label(names)]), settings[name], value => change({ [name]: value }), gearTile(name));
@@ -352,6 +364,15 @@ const PAGES = {
     change();
   },
   lyrics() {
+    if (edit.on) {
+      if (!song.lines.length) return about(t('Pilih lagunya dulu di bagian Lagu. Sesudah itu liriknya bisa dipindahkan ke mana saja.', 'Choose a song first under Song. Then you can move the lyrics anywhere.'));
+      const move = values => { Object.assign(layer.lyric, values); layer.choose(layer.lyric); layer.redraw(); };
+      about(t('Geser liriknya langsung di gambar. Cubit atau tarik pojoknya untuk mengubah ukuran.', 'Drag the lyrics right on the picture. Pinch or pull the corner to resize.'));
+      const row = add('div', { className: 'row' });
+      for (const [text, values] of [[t('Atas', 'Top'), { x: 0.5, y: 0.2 }], [t('Tengah', 'Middle'), { x: 0.5, y: 0.5 }], [t('Bawah', 'Bottom'), { x: 0.5, y: 0.78 }], [t('Lurus', 'Straight'), { turn: 0 }]]) add('button', { className: 'pick', textContent: text, onclick: () => move(values) }, row);
+      slideOwn(t('Ukuran', 'Size'), layer.lyric.size, 0.3, 4, 0.05, v => v.toFixed(1) + 'x', size => move({ size }));
+      picks([['front', t('Di depan orang', 'In front of people')], ['behind', t('Di belakang orang', 'Behind people')]], settings.person === 'behind' ? 'behind' : 'front', person => change({ person }));
+    }
     title(t('Gerak', 'Motion'));
     const values = change => Object.entries(change).every(([name, value]) => settings[name] === value);
     const now = menu.motions.find(motion => values(motion[1]));
@@ -361,8 +382,7 @@ const PAGES = {
     if (settings.effect === 'off') {
       title(t('Susunan', 'Layout'));
       options('mode');
-      title(t('Letak', 'Place'));
-      options('person');
+      if (!edit.on) { title(t('Letak', 'Place')); options('person'); }
     }
     title(t('Warna', 'Color'));
     const row = add('div', { className: 'row' });
@@ -401,6 +421,12 @@ const PAGES = {
       title(t('Arah layar', 'Screen direction'));
       picks([['auto', t('Ikuti HP', 'Follow the phone')], ['tall', t('Tegak', 'Portrait')], ['wide', t('Mendatar', 'Landscape')]], own.turn, turn => { if (!isFilming()) { changeOwn({ turn }); phone.turn(turn); } });
     }
+    if (phone?.canFloat()) {
+      title(t('Di atas aplikasi lain', 'On top of other apps'));
+      add('button', { className: 'wide', textContent: t('Tampilkan sekarang', 'Show it now'), onclick: floatNow });
+      picks([[false, t('Hanya lewat tombol', 'Only with the button')], [true, t('Setiap pindah aplikasi', 'Whenever I switch apps')]], own.float, float => changeOwn({ float }));
+      about(t('Gambarnya menjadi jendela kecil dan kameranya tetap menyala. Kalau aplikasi lain memakai kamera, misalnya panggilan video, gambar di sini berhenti.', 'The picture becomes a small window and the camera stays on. If another app uses the camera, such as a video call, the picture here stops.'));
+    }
     title(t('Suara video', 'Video sound'));
     picks([[true, t('Mikrofon', 'Microphone')], [false, t('Tanpa suara', 'No sound')]], own.voice, voice => changeOwn({ voice }));
     about(!phone ? t('iPhone bisa menghentikan lagu saat mikrofon dipakai. Paling aman, putar lagunya dari perangkat lain lewat pengeras suara.', 'iPhone may stop the song while the microphone is in use. It is safest to play it from another device through a speaker.') : t('Android tidak mengizinkan aplikasi merekam suara Spotify langsung. Putar lagunya lewat pengeras suara supaya ikut terekam.', 'Android does not let apps record Spotify directly. Play the song through the speaker so it is recorded too.'));
@@ -412,6 +438,8 @@ const PAGES = {
       title(t('Pasang di layar utama', 'Add to your home screen'));
       about(t('Di Safari, tekan tombol Bagikan, lalu pilih Tambah ke Layar Utama. Sesudah itu Utakaze terbuka seperti aplikasi biasa.', 'In Safari, press the Share button, then choose Add to Home Screen. Utakaze then opens like any other app.'));
     }
+    title(t('Bantuan', 'Help'));
+    add('button', { className: 'quiet', textContent: t('Buka panduan', 'Open the guide'), onclick: () => turnTo('guide') });
     title(t('Bahasa', 'Language'));
     picks([['id', 'Indonesia'], ['en', 'English']], settings.language, language => { change({ language }); writeAll(); again(); });
   },
@@ -422,6 +450,13 @@ export function openPanel(name) {
   panel.hidden = !name;
   panel.innerHTML = '';
   panel.scrollTop = 0;
+  if (!name) return;
+  if (isHome()) add('button', { className: 'done', textContent: t('Tutup', 'Close'), onclick: () => document.getElementById('scrim').click() });
+  const pages = edit.on ? groupOf(name)?.[2] ?? [] : [];
+  if (pages.length > 1) {
+    const row = add('div', { className: 'pages' });
+    for (const page of pages) add('button', { textContent: label(PAGE_NAMES[page]), onclick: () => turnTo(page) }, row).setAttribute('aria-pressed', page === name);
+  }
   PAGES[name]?.();
 }
 

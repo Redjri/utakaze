@@ -1,6 +1,6 @@
 // Menyimpan seluruh aplikasi di perangkat, jadi bisa dibuka tanpa internet dan semua berkasnya
 // selalu dari versi yang sama. Baris di bawah diisi oleh tools/build_web.sh setiap kali disusun.
-const VERSION = '0.21.0-2e039c5a8a', FILES = ['./','version.txt','app.js','core.js','draw.js','edit.js','fonts/anton-400.ttf','fonts/bangers-400.ttf','fonts/caveat-700.ttf','fonts/pacifico-400.ttf','fonts/permanent-marker-400.ttf','fonts/press-start-2p-400.ttf','fonts/zen-kaku-gothic-new-400.ttf','fonts/zen-kaku-gothic-new-700.ttf','icon-180.png','icon-512.png','index.html','layer.js','manifest.webmanifest','panel.js','style.css','touch.js','update.js','utakaze.wasm','worker.js'];
+const VERSION = '0.22.0-d6e4e87da3', FILES = ['./','version.txt','app.js','core.js','draw.js','edit.js','fonts/anton-400.ttf','fonts/bangers-400.ttf','fonts/caveat-700.ttf','fonts/pacifico-400.ttf','fonts/permanent-marker-400.ttf','fonts/press-start-2p-400.ttf','fonts/shippori-mincho-600.ttf','fonts/zen-kaku-gothic-new-400.ttf','fonts/zen-kaku-gothic-new-700.ttf','home.js','icon-180.png','icon-512.png','index.html','layer.js','manifest.webmanifest','panel.js','style.css','touch.js','update.js','utakaze.wasm','worker.js'];
 const NAME = 'utakaze-' + VERSION;
 
 self.addEventListener('install', event => event.waitUntil(caches.open(NAME).then(cache => cache.addAll(FILES.map(file => new Request(file, { cache: 'reload' }))))));

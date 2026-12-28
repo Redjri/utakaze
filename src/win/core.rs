@@ -42,6 +42,8 @@ pub enum Message {
     Camera(camera::Report),
     /// Tombol di jendela kamera ditekan.
     Press(Button),
+    /// Gambar kamera yang sedang di-zoom ditarik sejauh ini, dalam piksel jendela.
+    Pan(i32, i32),
     /// Kabar singkat untuk ditampilkan di jendela kamera.
     News(&'static str),
     /// Video selesai ditulis, atau gagal.
@@ -109,6 +111,9 @@ struct Lookup {
 /// Panjang lagu yang berubah sebanyak ini berarti pencarian tadi memakai data lama.
 const DURATION_CHANGED: f64 = 1.5;
 
+/// Wajah biasanya sedikit di atas tengah gambar kamera.
+const FACE: (f32, f32) = (0.5, 0.36);
+
 /// Bagian khusus Utakaze Camera: lirik digambar di atas gambar kamera, bukan di desktop.
 struct Studio {
     display: Display,
@@ -121,6 +126,8 @@ struct Studio {
     reader: Option<std::thread::JoinHandle<()>>,
     parts: Parts,
     pointer: Arc<Pointer>,
+    /// Titik gambar kamera yang di-zoom.
+    aim: (f32, f32),
     shutter: Shutter,
     /// Seberapa terlihat tombolnya (0-1).
     buttons: f32,
@@ -420,10 +427,17 @@ impl Core {
     fn receive(&mut self, message: Message) {
         match message {
             Message::Settings(settings) => {
+                let zoom = (settings.camera_zoom != self.settings.camera_zoom).then_some(settings.camera_zoom);
                 self.settings = *settings;
                 crate::language::set(self.settings.language);
+                if let Some(studio) = self.studio.as_mut().filter(|_| zoom == Some(1.0)) {
+                    studio.aim = FACE;
+                }
                 self.plan();
                 self.direct_camera();
+                if let Some(zoom) = zoom {
+                    self.tell_text(format!("{zoom:.1}x"));
+                }
                 if self.settings.mode == Mode::Scatter {
                     self.set_editing(false);
                 }
@@ -461,6 +475,7 @@ impl Core {
                 self.publish();
             }
             Message::Press(button) => self.press(button),
+            Message::Pan(x, y) => self.pan(x as f32, y as f32),
             Message::News(text) => self.tell(text),
             Message::Setup { install, done } => {
                 self.share_camera();
@@ -662,7 +677,7 @@ impl Core {
         let shared = Arc::new(camera::Shared::default());
         self.studio = Some(Studio {
             display: Display::new(window), stage: Stage::default(), seat: Seat::default(), follow: Follow::default(), area: ((0, 0), 0.0), shared: shared.clone(), reader: None,
-            parts, pointer, shutter: Shutter::default(), buttons: 0.0, photo_at: None, flash: 0.0, news: None, film: None, writing: None, bridge: None, small: Vec::new(), trim: None, shots: Vec::new(),
+            parts, pointer, aim: FACE, shutter: Shutter::default(), buttons: 0.0, photo_at: None, flash: 0.0, news: None, film: None, writing: None, bridge: None, small: Vec::new(), trim: None, shots: Vec::new(),
         });
         let studio = self.studio.as_ref().unwrap();
         *studio.shared.area.lock().unwrap() = studio.display.area();
@@ -681,6 +696,8 @@ impl Core {
             order: Order {
                 size: (0, 0),
                 mirror: settings.mirror,
+                zoom: settings.camera_zoom,
+                aim: studio.aim,
                 green: settings.cutout == Cutout::Green,
                 detect: settings.effect != Effect::Off || settings.person != Person::Front || settings.dim > 0.0 || settings.backdrop != Backdrop::Plain,
                 outfit: Outfit { hat: settings.hat, glasses: settings.glasses, extra: settings.extra },
@@ -710,6 +727,17 @@ impl Core {
         }
     }
 
+    fn pan(&mut self, x: f32, y: f32) {
+        let zoom = self.settings.camera_zoom;
+        let Some(studio) = self.studio.as_mut().filter(|_| zoom > 1.0) else { return };
+        let (area, stage) = (studio.area.0, (studio.stage.width as f32, studio.stage.height as f32));
+        let shown = (area.0 as f32 / stage.0).min(area.1 as f32 / stage.1).max(0.01) * zoom;
+        let x = if self.settings.mirror { -x } else { x };
+        let edge = 0.5 / zoom;
+        studio.aim = ((studio.aim.0 - x / (stage.0 * shown)).clamp(edge, 1.0 - edge), (studio.aim.1 - y / (stage.1 * shown)).clamp(edge, 1.0 - edge));
+        self.direct_camera();
+    }
+
     fn press(&mut self, button: Button) {
         let now = self.now();
         let Some(studio) = &mut self.studio else { return };
@@ -733,6 +761,8 @@ impl Core {
                 return;
             }
             Button::Timer => |s| s.timer = after(Timer::ALL, s.timer, 1),
+            Button::Closer => |s| s.camera_zoom = (s.camera_zoom * 1.08).min(4.0),
+            Button::Farther => |s| s.camera_zoom = if s.camera_zoom < 1.1 { 1.0 } else { s.camera_zoom / 1.08 },
             Button::Next => |s| s.filter = after(Filter::ALL, s.filter, 1),
             Button::Previous => |s| s.filter = after(Filter::ALL, s.filter, Filter::ALL.len() - 1),
         };

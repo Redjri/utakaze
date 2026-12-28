@@ -99,11 +99,13 @@ The same lyrics, shown in your webcam picture. `Utakaze-Camera.exe` is a separat
 - **13 color filters**, such as Warm, Sunset, Film, Retro, Noir and Neon night, with adjustable strength
 - **Light controls** for brightness, contrast, highlights, shadows, warmth, tint, saturation and vignette
 - **Color grading** with a separate color for the shadows, midtones and highlights
-- **3D accessories** that turn with your head: 9 hats and ears, 5 pairs of glasses and 5 face decorations
+- **3D accessories** that turn with your head: 13 hats and ears, 6 pairs of glasses and 7 face decorations, with matching outfits such as Duck and Love
 - **Blurred background** with adjustable strength, or black-and-white, while you stay sharp and in color
 - **Dims the background** while you stay bright, so the lyrics are easier to read
 - **All the modes, animations, elements and themes** from Utakaze, in time with the same music players
+- **Zoom** up to 4x with the mouse wheel. Drag the picture to move it
 - **Full screen** with a double-click or F11
+- **Always on top** of other windows, at the bottom of the Camera page
 - **Virtual camera** for Discord, Zoom, Google Meet, OBS and other apps
 - **VTuber avatars** from VTube Studio and similar apps, with a green screen mode
 
@@ -114,6 +116,7 @@ Move the mouse over the camera window to see its buttons, or use the keyboard:
 | Space | Take a photo |
 | R | Start or stop recording |
 | Left and right arrows | Change the filter |
+| + and - | Zoom |
 | F11 | Full screen |
 
 Photos and videos are saved in your Pictures folder, inside `Utakaze Camera`. The buttons don't appear in them.
@@ -168,15 +171,18 @@ The camera app now has a phone version, with the same filters, light, color grad
 ![Accessories, color grading and lyrics in Utakaze Camera for Android](docs/images/android-en.png)
 
 - **Take photos and record videos.** They're saved in your gallery, in the `DCIM/Utakaze` folder
-- **Edit photos and videos you already have.** Tap **Edit** and pick from your gallery. Everything the camera has works there too, plus crop, rotate, trim, text, 26 stickers, frames, and collages of up to nine photos
+- **Starts with a simple menu**, with a short tutorial, a guide, and news about new versions
+- **Edit photos and videos you already have.** Tap **Edit** and pick from your gallery. Drag the lyrics anywhere, turn them and resize them. Everything the camera has works there too, plus crop, rotate, trim, text, 26 stickers, frames, and collages of up to nine photos
 - **Follows Spotify and YouTube Music** on the same phone, with all the camera effects and motion presets
 - **Works upright and sideways.** Turn the phone for landscape videos, or lock the direction in the settings
+- **Zoom** up to 4x with two fingers
+- **Stays on top of other apps** in a small window, with the camera still on. Tap the window button at the top
 - **Swipe the picture** left or right to change the filter, or hold it to see the original
 
 ### Install it
 
 1. Download `Utakaze-Camera.apk` from the [Releases](../../releases/latest) page on your phone and open it. Allow your browser to install apps if Android asks.
-2. Open the app and allow the camera.
+2. Open the app, choose **Camera**, and allow the camera.
 3. Tap **No song yet** at the top, then **Open the permission settings**, and turn on Utakaze. Android only tells apps with notification access which song is playing. Utakaze doesn't read or store your notifications.
 
 If the switch in step 3 is grey or refused, open the app info, press the three dots at the top right and choose **Allow restricted settings**. Android asks for this with apps from outside the Play Store.
@@ -185,18 +191,20 @@ Good to know:
 
 - Needs Android 8 or newer, with an up-to-date Android System WebView and Chrome.
 - Android doesn't let apps record Spotify directly. Play the song through the speaker so the microphone picks it up, or add the song later in a video editor.
+- Android doesn't let apps act as a camera for other apps. To show Utakaze in Discord, Zoom or WhatsApp on your phone, share your screen. On a computer, use the virtual camera instead.
 - Finding people and faces happens on the phone. Only the song title, artist, album and length are sent to LRCLIB.
 
 ## Utakaze Camera for iPhone
 
 The iPhone version runs in Safari, so there's nothing to download from the App Store. It has the same filters, light, color grading, background blur, 3D accessories, lyric effects and editor. It's new and hasn't been tried on many iPhones yet.
 
-1. Open **[redjri.github.io/utakaze/camera](https://redjri.github.io/utakaze/camera/)** in Safari and allow the camera. You need iOS 16.4 or newer.
+1. Open **[redjri.github.io/utakaze/camera](https://redjri.github.io/utakaze/camera/)** in Safari, choose **Camera**, and allow the camera. You need iOS 16.4 or newer.
 2. Press the Share button and choose **Add to Home Screen**. It then opens like any other app, even without internet.
 3. Tap **No song yet**, find your song, play it, and tap the line being sung. The lyrics follow along from there.
 
 Good to know:
 
+- The window that stays on top of other apps is only for Android. iPhone turns the camera off when you leave Safari.
 - iPhone doesn't tell other apps which song is playing in Spotify, so you choose the song yourself.
 - To save a photo or video, press **Save** and choose Save Image or Save Video.
 - iPhone may stop the song while the microphone is recording. For videos with sound, play the song from another device.
@@ -240,7 +248,7 @@ To publish a new version:
 
 1. Raise `version` in `Cargo.toml` and build all the apps.
 2. Push the code. The iPhone version is updated from `docs/camera/` by itself.
-3. Create a release with the tag `v` and the version, for example `v0.21.0`, and attach these files with exactly these names: `Utakaze.exe`, `Utakaze-Camera.exe` and `Utakaze-Camera.apk`. The installed apps pick it up within a few hours.
+3. Create a release with the tag `v` and the version, for example `v0.22.0`, and attach these files with exactly these names: `Utakaze.exe`, `Utakaze-Camera.exe` and `Utakaze-Camera.apk`. The installed apps pick it up within a few hours.
 
 Everything outside `src/win/` is independent of Windows, so it can be tested without opening a window:
 

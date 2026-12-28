@@ -19,18 +19,27 @@
   <output id="count"></output>
 </main>
 <header>
+  <button id="menu" class="round"><svg viewBox="0 0 24 24"><path d="M4 11.5L12 5l8 6.500M6.500 10v9h11v-9"/></svg></button>
   <button id="music" aria-haspopup="dialog"><span id="title"></span><small id="status"></small></button>
-  <button id="timer" class="round"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 1.5M9.5 2.5h5"/></svg></button>
   <button id="more" class="round"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
 </header>
+<div id="tools">
+  <button id="timer" class="round"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 1.5M9.5 2.5h5"/></svg></button>
+  <button id="float" class="round" hidden><svg viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="14" rx="2.500"/><rect x="11.500" y="11.500" width="6.500" height="5" rx="1" fill="currentColor"/></svg></button>
+</div>
+<button id="zoom">1x</button>
 <output id="clock" hidden></output>
 <output id="toast" role="status"></output>
 <div id="box" hidden><button><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button><i><svg viewBox="0 0 24 24"><path d="M8 16L16 8M10 8h6v6M8 10v6h6"/></svg></i></div>
 <button id="pick" hidden></button>
 <div id="reel" hidden><button></button><input type="range" min="0" max="1000" value="0"><b></b></div>
+<section id="home" hidden></section>
+<div id="scrim" hidden></div>
 <section id="panel" hidden></section>
+<section id="tour" role="dialog" aria-modal="true" hidden></section>
 <aside id="update" hidden><span></span><button></button></aside>
 <section id="result" hidden></section>
+<div id="keep" hidden><button class="round"><svg viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg></button><button class="wide"></button><button class="round"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9.5h.01"/></svg></button></div>
 <footer>
   <nav id="tabs"></nav>
   <div id="controls">
@@ -41,7 +50,6 @@
     </div>
     <button id="flip" class="round"><svg viewBox="0 0 24 24"><path d="M5 10a7.5 7.5 0 0 1 13-3l1.5 1.7M19.5 4.5v4.200h-4.200M19 14a7.5 7.5 0 0 1-13 3l-1.5-1.700M4.5 19.5v-4.200h4.200"/></svg></button>
   </div>
-  <div id="keep" hidden><button class="round"><svg viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg></button><button class="wide"></button><button class="round"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9.5h.01"/></svg></button></div>
 </footer>
 <input id="files" type="file" accept="image/*,video/*" multiple hidden>
 <video id="video" playsinline muted></video>
