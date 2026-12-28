@@ -265,7 +265,7 @@ To publish a new version:
 
 1. Raise `version` in `Cargo.toml` and build all the apps.
 2. Push the code. The iPhone version is updated from `docs/camera/` by itself.
-3. Create a release with the tag `v` and the version, for example `v0.24.0`, and attach these files with exactly these names: `Utakaze.exe`, `Utakaze-Camera.exe` and `Utakaze-Camera.apk`. The installed apps pick it up within a few hours.
+3. Create a release with the tag `v` and the version, for example `v0.23.0`, and attach these files with exactly these names: `Utakaze.exe`, `Utakaze-Camera.exe` and `Utakaze-Camera.apk`. The installed apps pick it up within a few hours.
 
 Everything outside `src/win/` is independent of Windows, so it can be tested without opening a window:
 

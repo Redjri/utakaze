@@ -265,7 +265,7 @@ Cara menerbitkan versi baru:
 
 1. Naikkan `version` di `Cargo.toml`, lalu susun semua aplikasinya.
 2. Push kodenya. Versi iPhone langsung diperbarui dari `docs/camera/`.
-3. Buat release dengan tag `v` dan nomor versinya, misalnya `v0.24.0`, lalu lampirkan berkas dengan nama persis ini: `Utakaze.exe`, `Utakaze-Camera.exe`, dan `Utakaze-Camera.apk`. Aplikasi yang sudah terpasang akan menemukannya dalam beberapa jam.
+3. Buat release dengan tag `v` dan nomor versinya, misalnya `v0.23.0`, lalu lampirkan berkas dengan nama persis ini: `Utakaze.exe`, `Utakaze-Camera.exe`, dan `Utakaze-Camera.apk`. Aplikasi yang sudah terpasang akan menemukannya dalam beberapa jam.
 
 Semua kode di luar `src/win/` tidak bergantung pada Windows, jadi bisa diuji tanpa membuka jendela:
 
