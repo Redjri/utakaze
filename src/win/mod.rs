@@ -1,8 +1,17 @@
 //! Semua yang berhubungan langsung dengan Windows.
+mod album;
+mod bridge;
+mod camera;
 mod core;
+mod crash;
 pub mod http;
 mod layers;
+mod recorder;
+mod screen;
+mod show_camera;
 mod ui;
+mod update;
+mod virtual_camera;
 
 use std::{sync::mpsc::{Receiver, Sender}, time::{SystemTime, UNIX_EPOCH}};
 use windows::{
@@ -47,21 +56,75 @@ impl Mailbox {
     }
 }
 
-pub(crate) const MAIN_CLASS: PCWSTR = w!("UtakazeMain");
+/// Dua aplikasi dari kode yang sama. Namanya berbeda, jadi keduanya bisa berjalan bersamaan
+/// dan pengaturannya tersimpan di folder masing-masing.
+#[derive(Clone, Copy)]
+pub(crate) struct App {
+    pub camera: bool,
+    pub parts: Option<Parts>,
+    pub name: &'static str,
+    /// Nama berkasnya di halaman Releases.
+    pub file: &'static str,
+    main_class: PCWSTR,
+    lock: PCWSTR,
+}
 
-/// Titik awal aplikasi di Windows.
+/// Bagian yang memakai komponen kamera Windows. Hanya disebut oleh aplikasi kamera,
+/// jadi Utakaze biasa tetap bisa dibuka di Windows yang tidak punya komponen itu.
+#[derive(Clone, Copy)]
+pub(crate) struct Parts {
+    pub watch: fn(std::sync::Arc<camera::Shared>, Mailbox) -> std::thread::JoinHandle<()>,
+    pub record: fn(recorder::Job, Mailbox) -> std::thread::JoinHandle<()>,
+    /// Apakah kamera virtualnya sudah terpasang, dan cara memasang (`true`) atau melepasnya.
+    pub is_shared: fn() -> bool,
+    pub share: fn(bool, Mailbox),
+}
+
+const DESKTOP: App = App { parts: None, camera: false, name: "Utakaze", file: "Utakaze.exe", main_class: w!("UtakazeMain"), lock: w!("UtakazeDesktopLyrics") };
+const CAMERA: App = App { parts: Some(Parts { watch: camera::watch, record: recorder::record, is_shared: virtual_camera::is_ready, share: virtual_camera::ask }), camera: true, name: "Utakaze Camera", file: "Utakaze-Camera.exe", main_class: w!("UtakazeCameraMain"), lock: w!("UtakazeCamera") };
+
+/// Titik awal Utakaze: lirik tampil di atas desktop.
 pub fn run() {
+    start(DESKTOP);
+}
+
+/// Titik awal Utakaze Camera: lirik tampil di gambar kamera.
+pub fn run_camera() {
+    if let Some(done) = virtual_camera::setup_requested() {
+        std::process::exit(if done { 0 } else { 1 });
+    }
+    start(CAMERA);
+}
+
+fn start(app: App) {
     unsafe {
         // Cegah dua Utakaze berjalan bersamaan: yang kedua hanya membuka jendela yang pertama
-        let lock = CreateMutexW(None, true, w!("UtakazeDesktopLyrics"));
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Ok(window) = FindWindowW(MAIN_CLASS, None) {
+        let take = || {
+            let lock = CreateMutexW(None, true, app.lock);
+            (GetLastError() == ERROR_ALREADY_EXISTS, lock)
+        };
+        let (mut taken, mut lock) = take();
+        if std::env::args().nth(1).is_some_and(|word| word == update::AFTER) {
+            // Baru diperbarui: yang lama sedang menutup dirinya
+            for _ in 0..100 {
+                if !taken {
+                    break;
+                }
+                if let Ok(lock) = lock {
+                    let _ = CloseHandle(lock);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                (taken, lock) = take();
+            }
+        }
+        if taken {
+            if let Ok(window) = FindWindowW(app.main_class, None) {
                 let _ = PostMessageW(Some(window), ui::OPEN, Default::default(), Default::default());
             }
             return;
         }
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        ui::run();
+        ui::run(app);
         if let Ok(lock) = lock {
             let _ = CloseHandle(lock);
         }

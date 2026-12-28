@@ -121,6 +121,9 @@ pub const ANIMATIONS: &[AnimationPreset] = &[
     AnimationPreset { name: "Ruang 3D", about: "Melesat dari kejauhan", animation: Animation::Tunnel, duration: 1000.0, words: 3.0, spread: 75.0, hold: 3.0, beat: true, zoom: 60.0, shake: 10.0, punch: 60.0, depth: 70.0, decor: None },
     AnimationPreset { name: "Panggung 3D", about: "Berputar seperti korsel", animation: Animation::Carousel, duration: 1100.0, words: 3.0, spread: 60.0, hold: 3.5, beat: true, zoom: 40.0, shake: 0.0, punch: 50.0, depth: 45.0, decor: None },
     AnimationPreset { name: "Karet", about: "Kenyal dan lucu", animation: Animation::Rubber, duration: 900.0, words: 2.0, spread: 70.0, hold: 2.5, beat: true, zoom: 50.0, shake: 20.0, punch: 70.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Di atas awan", about: "Kata mengapung di awan", animation: Animation::Cloud, duration: 1200.0, words: 2.0, spread: 70.0, hold: 3.5, beat: true, zoom: 25.0, shake: 0.0, punch: 25.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Kartun", about: "Huruf melompat lucu", animation: Animation::Hop, duration: 900.0, words: 2.0, spread: 70.0, hold: 3.0, beat: true, zoom: 50.0, shake: 15.0, punch: 70.0, depth: 0.0, decor: None },
+    AnimationPreset { name: "Buku komik", about: "Meledak di setiap kata", animation: Animation::Comic, duration: 700.0, words: 1.0, spread: 75.0, hold: 2.0, beat: true, zoom: 65.0, shake: 40.0, punch: 90.0, depth: 0.0, decor: None },
     AnimationPreset { name: "Hype", about: "Memantul keras", animation: Animation::Bounce, duration: 500.0, words: 2.0, spread: 90.0, hold: 1.5, beat: true, zoom: 100.0, shake: 85.0, punch: 100.0, depth: 0.0, decor: None },
     AnimationPreset { name: "Error 404", about: "Gerak patah-patah", animation: Animation::Glitch, duration: 600.0, words: 2.0, spread: 75.0, hold: 2.0, beat: true, zoom: 60.0, shake: 70.0, punch: 80.0, depth: 0.0, decor: None },
 ];

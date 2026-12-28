@@ -217,8 +217,12 @@ impl Canvas {
 
     /// Kotak dengan sudut membulat.
     pub fn rounded(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, color: Color, alpha: f32) {
-        for py in 0..self.height {
-            for px in 0..self.width {
+        let within = |from: f32, to: f32, start: i32, length: usize| {
+            let place = |v: f32| (v as i32 - start).clamp(0, length as i32) as usize;
+            place(from.floor() - 1.0)..place(to.ceil() + 1.0)
+        };
+        for py in within(y, y + h, self.y, self.height) {
+            for px in within(x, x + w, self.x, self.width) {
                 let (dx, dy) = ((px as i32 + self.x) as f32 + 0.5 - x - w / 2.0, (py as i32 + self.y) as f32 + 0.5 - y - h / 2.0);
                 let (qx, qy) = (dx.abs() - w / 2.0 + radius, dy.abs() - h / 2.0 + radius);
                 let distance = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - radius;

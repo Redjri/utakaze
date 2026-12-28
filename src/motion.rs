@@ -125,13 +125,15 @@ pub const RANDOM: &[Animation] = &[
     Animation::Tracking, Animation::Vortex, Animation::Roll, Animation::Breeze, Animation::Refract,
     Animation::Tunnel, Animation::Card, Animation::Cube, Animation::Carousel, Animation::Helix,
     Animation::Alternate, Animation::Rubber, Animation::Focus,
+    Animation::Cloud, Animation::Comic, Animation::Dash, Animation::Hop, Animation::Balloon, Animation::Doodle, Animation::Pancake,
 ];
 
 /// Gaya yang bergerak per huruf, bukan per kata.
 pub fn moves_letters(style: Animation) -> bool {
     matches!(style, Animation::Typewriter | Animation::Wave | Animation::Splash | Animation::Assemble | Animation::Pop | Animation::Domino | Animation::Fall
         | Animation::Tracking | Animation::Vortex | Animation::Roll | Animation::Breeze
-        | Animation::Tunnel | Animation::Card | Animation::Carousel | Animation::Helix | Animation::Alternate)
+        | Animation::Tunnel | Animation::Card | Animation::Carousel | Animation::Helix | Animation::Alternate
+        | Animation::Hop | Animation::Balloon | Animation::Doodle)
 }
 
 /// Angka 0-1 yang selalu sama untuk huruf yang sama.
@@ -374,6 +376,94 @@ pub fn enter(style: Animation, time: f64, duration: f64, letter: usize) -> Pose 
             let grow = 1.0 + 0.16 * pose.blur;
             (pose.scale_x, pose.scale_y) = (grow, grow);
         }
+        // Mengembang pelan lalu mengapung. Awannya digambar di overlay/toon.rs.
+        Animation::Cloud => {
+            let p = progress(time, duration * 1.3);
+            let t = time as f32;
+            pose.alpha = ease_in_out(p);
+            let grow = 0.6 + 0.4 * bezier(0.3, 0.7, 0.3, 1.25, p);
+            (pose.scale_x, pose.scale_y) = (grow, grow);
+            pose.y = 0.3 * (1.0 - settle(p)) + 0.05 * (t * 1.5).sin() * p;
+            pose.x = 0.04 * (t * 1.1).sin() * p;
+            pose.blur = 0.5 * (1.0 - pose.alpha);
+        }
+        // Meledak keluar seperti tulisan efek suara di komik
+        Animation::Comic => {
+            let t = (time / duration) as f32;
+            let grow = 1.0 - (-t * 7.5).exp() * (t * 13.0).cos();
+            (pose.scale_x, pose.scale_y) = (grow.max(0.0), grow.max(0.0));
+            pose.turn = -0.07 + 0.3 * (-t * 6.0).exp();
+            pose.alpha = (t * 9.0).min(1.0);
+        }
+        // Lari kencang, mengerem sampai terdorong ke depan, lalu tegak lagi
+        Animation::Dash => {
+            let p = progress(time, duration * 1.25);
+            pose.x = keyframes(p, &[(0.0, -5.2), (0.42, 0.0), (0.58, 0.42), (0.8, -0.06), (1.0, 0.0)], |i, x| if i == 0 { 1.0 - (1.0 - x).powf(1.5) } else { ease_in_out(x) });
+            pose.skew = keyframes(p, &[(0.0, -0.6), (0.34, -0.5), (0.56, 0.5), (0.78, -0.12), (1.0, 0.0)], |_, x| ease_in_out(x));
+            let long = keyframes(p, &[(0.0, 0.3), (0.34, 0.22), (0.56, -0.2), (0.78, 0.05), (1.0, 0.0)], |_, x| ease_in_out(x));
+            (pose.scale_x, pose.scale_y) = (1.0 + long, 1.0 - long * 0.6);
+            pose.alpha = ease_in_out(progress(time, duration * 0.2));
+        }
+        // Huruf melompat bergantian, memanjang di udara dan memendek saat mendarat
+        Animation::Hop => {
+            let late = time - letter as f64 * duration * 0.07;
+            let p = progress(late, duration);
+            let ease = |i: usize, x: f32| if i % 2 == 0 { 1.0 - (1.0 - x) * (1.0 - x) } else { x * x };
+            pose.y = keyframes(p, &[(0.0, 1.0), (0.36, -0.85), (0.66, 0.0), (0.80, -0.2), (0.92, 0.0), (1.0, 0.0)], ease);
+            let mut long = keyframes(p, &[(0.0, 0.35), (0.36, 0.0), (0.62, 0.28), (0.69, -0.36), (0.80, 0.08), (0.92, -0.08), (1.0, 0.0)], |_, x| ease_in_out(x));
+            // Sesudahnya lompatan kecil menjalar dari huruf ke huruf
+            let turn = ((late - duration * 1.3).max(0.0) % 2.6 / 0.55) as f32;
+            if turn < 1.0 {
+                let jump = (turn * std::f32::consts::PI).sin();
+                pose.y -= 0.24 * jump * jump;
+                long += 0.12 * (turn * std::f32::consts::TAU).sin() * jump;
+            }
+            (pose.scale_x, pose.scale_y) = (1.0 - long * 0.6, 1.0 + long);
+            pose.y -= 0.34 * long.min(0.0);
+            pose.alpha = ease_in_out(progress(late, duration * 0.2));
+        }
+        // Ditiup tiga kali sampai penuh, lalu mengapung
+        Animation::Balloon => {
+            let late = time - scatter(letter, 6) as f64 * duration * 0.25;
+            let p = progress(late, duration * 1.15);
+            let t = time as f32;
+            let grow = keyframes(p, &[(0.0, 0.12), (0.2, 0.5), (0.3, 0.44), (0.48, 0.82), (0.58, 0.75), (0.78, 1.22), (0.9, 0.96), (1.0, 1.0)], |_, x| ease_in_out(x));
+            let fat = keyframes(p, &[(0.0, 0.0), (0.78, 0.0), (0.86, 0.1), (0.94, -0.05), (1.0, 0.0)], |_, x| ease_in_out(x));
+            (pose.scale_x, pose.scale_y) = (grow * (1.0 + fat), grow * (1.0 - fat));
+            let phase = scatter(letter, 7) * 6.0;
+            pose.y = 0.09 * (t * 1.9 + phase).sin() * p;
+            pose.turn = 0.09 * (t * 1.4 + phase * 1.7).sin() * p;
+            pose.alpha = ease_in_out(progress(late, duration * 0.2));
+        }
+        // Seperti animasi gambar tangan: garisnya sedikit berbeda setiap kali digambar ulang
+        Animation::Doodle => {
+            let late = time - letter as f64 * duration * 0.05;
+            let p = settle(progress(late, duration * 0.6));
+            let step = (time * 7.0) as usize;
+            let wobble = |salt: usize| scatter(letter * 5 + step, salt) - 0.5;
+            (pose.x, pose.y) = (0.045 * wobble(8), 0.07 * wobble(9) + 0.25 * (1.0 - p));
+            pose.turn = 0.14 * wobble(10) - 0.5 * (1.0 - p);
+            pose.skew = 0.12 * wobble(11);
+            let grow = (1.0 + 0.07 * wobble(12)) * mix(0.55, 1.0, p);
+            (pose.scale_x, pose.scale_y) = (grow, grow);
+            pose.alpha = ease_in_out(progress(late, duration * 0.3));
+        }
+        // Jatuh sampai gepeng, lalu mengembang lagi seperti pegas
+        Animation::Pancake => {
+            let p = progress(time, duration * 1.5);
+            let drop = (p / 0.22).min(1.0);
+            let tall = if p < 0.22 {
+                1.0 + 0.3 * drop
+            } else {
+                let t = (p - 0.22) / 0.78;
+                keyframes(t, &[(0.0, 1.3), (0.08, 0.34), (0.18, 0.38), (0.36, 1.28), (0.58, 0.84), (0.74, 1.09), (0.88, 0.97), (1.0, 1.0)], |_, x| ease_in_out(x))
+            };
+            pose.scale_y = tall;
+            pose.scale_x = 1.0 + (1.0 - tall) * if tall < 1.0 { 0.5 } else { 0.35 };
+            // Alasnya tetap di lantai
+            pose.y = -2.6 * (1.0 - drop * drop) + 0.36 * (1.0 - tall);
+            pose.alpha = ease_in_out((p / 0.12).min(1.0));
+        }
         Animation::Spin => {
             let p = bezier(0.2, 0.9, 0.3, 1.12, progress(time, duration * 1.2));
             let grow = mix(0.45, 1.0, p);
@@ -413,6 +503,9 @@ pub fn leaving(style: Animation) -> fn(&mut Pose, f64, f64) {
         Animation::Tunnel | Animation::Helix => fly_past,
         Animation::Card | Animation::Carousel => turn_away,
         Animation::Cube => roll_over,
+        Animation::Cloud | Animation::Balloon => float_away,
+        Animation::Comic | Animation::Hop | Animation::Pancake => pop_out,
+        Animation::Dash => run_off,
         _ => leave,
     }
 }
@@ -436,6 +529,31 @@ fn roll_over(pose: &mut Pose, time: f64, duration: f64) {
     let p = progress(time, duration);
     pose.solid.pitch -= 1.6 * p * p * (3.0 - 2.0 * p);
     pose.alpha *= 1.0 - ease_in_out(p);
+}
+
+/// Terbang ke atas sambil bergoyang.
+fn float_away(pose: &mut Pose, time: f64, duration: f64) {
+    let p = progress(time, duration);
+    pose.y -= 1.5 * p * p;
+    pose.x += 0.18 * (p * 5.0).sin();
+    pose.alpha *= 1.0 - ease_in_out(p);
+}
+
+/// Membesar sebentar, lalu menciut habis.
+fn pop_out(pose: &mut Pose, time: f64, duration: f64) {
+    let p = progress(time, duration);
+    let grow = keyframes(p, &[(0.0, 1.0), (0.35, 1.2), (1.0, 0.05)], |i, x| if i == 0 { ease_in_out(x) } else { x * x });
+    pose.scale_x *= grow;
+    pose.scale_y *= grow;
+    pose.alpha *= 1.0 - progress((p as f64 - 0.7).max(0.0), 0.3);
+}
+
+/// Mundur mengambil ancang-ancang, lalu melesat pergi.
+fn run_off(pose: &mut Pose, time: f64, duration: f64) {
+    let p = progress(time, duration);
+    pose.x += keyframes(p, &[(0.0, 0.0), (0.4, -0.45), (1.0, 4.5)], |i, x| if i == 0 { ease_in_out(x) } else { x * x });
+    pose.skew += keyframes(p, &[(0.0, 0.0), (0.4, 0.35), (0.7, -0.55), (1.0, -0.6)], |_, x| ease_in_out(x));
+    pose.alpha *= 1.0 - ease_in_out(((p - 0.6) / 0.4).max(0.0));
 }
 
 /// Putaran pelan terus-menerus di ruang 3D. `amount` 0-1, `phase` membedakan setiap kata.

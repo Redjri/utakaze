@@ -8,9 +8,12 @@ macro_rules! options {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
         pub enum $name { $(#[serde(rename = $key)] $variant),+ }
         impl $name {
+            pub const FIRST: $name = $name::ALL[0];
             pub const ALL: &'static [$name] = &[$($name::$variant),+];
             pub fn label(self) -> &'static str { match self { $($name::$variant => $label),+ } }
         }
+        /// Pilihan pertama di daftarnya.
+        impl Default for $name { fn default() -> Self { $name::FIRST } }
     };
 }
 
@@ -24,8 +27,23 @@ options!(Performance { Light = "light", "Hemat"; Balanced = "balanced", "Seimban
 options!(Decor { Theme = "theme", "Ikut tema"; Petals = "petals", "Kelopak"; Fireflies = "fireflies", "Kunang-kunang"; Splash = "splash", "Tetesan air"; Bubbles = "bubbles", "Gelembung"; Rain = "rain", "Hujan"; Snow = "snow", "Salju"; Stars = "stars", "Bintang"; Notes = "notes", "Not musik"; Hearts = "hearts", "Hati"; Ducks = "ducks", "Bebek"; Butterflies = "butterflies", "Kupu-kupu"; Lanterns = "lanterns", "Lampion"; Meteors = "meteors", "Bintang jatuh"; Prism = "prism", "Prisma"; Ripples = "ripples", "Riak beat"; Off = "off", "Mati"; });
 options!(Weight { Normal = "400", "Normal"; Medium = "600", "Sedang"; Bold = "800", "Tebal"; });
 options!(Place { Start = "start", "Atas"; Center = "center", "Tengah"; End = "end", "Bawah"; });
+options!(Person { Around = "around", "Di sekitar"; Behind = "behind", "Di belakang"; Front = "front", "Di depan"; });
+options!(Effect { Off = "off", "Mati"; Ring = "ring", "Cincin"; Halo = "halo", "Halo"; Spiral = "spiral", "Spiral"; Burst = "burst", "Pancaran"; Wall = "wall", "Dinding"; Globe = "globe", "Bola"; Atom = "atom", "Atom"; Tornado = "tornado", "Tornado"; Warp = "warp", "Hiperruang"; Chat = "chat", "Bubble chat"; Rain = "rain", "Hujan kata"; Wings = "wings", "Sayap"; Thought = "thought", "Awan pikiran"; });
+options!(Filter { Off = "off", "Asli"; Vivid = "vivid", "Cerah"; Warm = "warm", "Hangat"; Cool = "cool", "Sejuk"; Sunset = "sunset", "Senja"; Pastel = "pastel", "Pastel"; Faded = "faded", "Pudar"; Film = "film", "Film"; Retro = "retro", "Retro"; Coffee = "coffee", "Kopi"; Mono = "mono", "Hitam putih"; Noir = "noir", "Noir"; Neon = "neon", "Malam neon"; Drama = "drama", "Dramatis"; });
+options!(Backdrop { Plain = "plain", "Asli"; Blur = "blur", "Kabur"; Gray = "gray", "Hitam putih"; Theme = "theme", "Warna tema"; });
+options!(Cutout { Auto = "auto", "Otomatis"; Green = "green", "Layar hijau"; });
+options!(Hat { Off = "off", "Tanpa"; Cap = "cap", "Topi"; Beanie = "beanie", "Kupluk"; Straw = "straw", "Topi jerami"; Party = "party", "Topi pesta"; Crown = "crown", "Mahkota"; Flowers = "flowers", "Mahkota bunga"; Cat = "cat", "Telinga kucing"; Bunny = "bunny", "Telinga kelinci"; Headphones = "headphones", "Headphone"; });
+options!(Glasses { Off = "off", "Tanpa"; Round = "round", "Bulat"; Dark = "dark", "Hitam"; Hearts = "hearts", "Hati"; Stars = "stars", "Bintang"; Pixel = "pixel", "Piksel"; });
+options!(Extra { Off = "off", "Tanpa"; Blush = "blush", "Pipi merona"; Sparkle = "sparkle", "Bintang kecil"; Bandage = "bandage", "Plester"; Whiskers = "whiskers", "Kumis kucing"; Mustache = "mustache", "Kumis"; });
+options!(Frame { Off = "off", "Tanpa"; Polaroid = "polaroid", "Polaroid"; Film = "film", "Rol film"; Round = "round", "Sudut bulat"; Tape = "tape", "Selotip"; Notebook = "notebook", "Buku catatan"; Stamp = "stamp", "Perangko"; Check = "check", "Kotak-kotak"; Ribbon = "ribbon", "Pita"; Sakura = "sakura", "Sakura"; Night = "night", "Langit malam"; Neon = "neon", "Neon"; Window = "window", "Jendela retro"; });
+options!(Tone { Cream = "cream", "Krem"; White = "white", "Putih"; Black = "black", "Hitam"; Pink = "pink", "Merah muda"; Blue = "blue", "Biru"; Mint = "mint", "Mint"; Lilac = "lilac", "Ungu muda"; });
+options!(Scraps { Off = "off", "Tanpa"; Scrapbook = "scrapbook", "Scrapbook"; Garden = "garden", "Taman"; Dream = "dream", "Mimpi"; Sweet = "sweet", "Manis"; Music = "music", "Musik"; Doodle = "doodle", "Coretan"; });
+options!(Collage { Off = "off", "Satu foto"; Stack = "stack", "2 atas bawah"; Side = "side", "2 berdampingan"; Trio = "trio", "3 dengan utama"; Rows = "rows", "3 baris"; Four = "four", "4 kotak"; Strip = "strip", "4 strip"; Mosaic = "mosaic", "5 mosaik"; Six = "six", "6 kotak"; Nine = "nine", "9 kotak"; });
+options!(Quality { Light = "light", "Hemat"; Hd = "hd", "HD"; Full = "full", "Full HD"; });
+options!(Timer { Off = "off", "Langsung"; Three = "3", "3 detik"; Ten = "10", "10 detik"; });
+options!(Sound { Song = "song", "Lagu"; Voice = "voice", "Lagu dan mikrofon"; Off = "off", "Tanpa suara"; });
 options!(Align { Left = "left", "Kiri"; Center = "center", "Tengah"; Right = "right", "Kanan"; });
-options!(Animation { Slide = "slide", "Geser masuk"; Fade = "fade", "Pudar"; Mist = "mist", "Kabut"; Bounce = "bounce", "Pantul"; Flip = "flip", "Balik 3D"; Glitch = "glitch", "Glitch"; Typewriter = "typewriter", "Ketik"; Wave = "wave", "Gelombang"; Slam = "slam", "Hentak"; Spin = "spin", "Berputar"; Stretch = "stretch", "Tarik"; Splash = "splash", "Splash"; Neon = "neon", "Neon"; Assemble = "assemble", "Rakit"; Pop = "pop", "Letup"; Domino = "domino", "Domino"; Fall = "fall", "Jatuh"; Swing = "swing", "Ayun"; Tracking = "tracking", "Merapat"; Vortex = "vortex", "Pusaran"; Roll = "roll", "Gulung"; Breeze = "breeze", "Angin"; Refract = "refract", "Bias cahaya"; Tunnel = "tunnel", "Terowongan 3D"; Card = "card", "Kartu 3D"; Cube = "cube", "Kubus 3D"; Carousel = "carousel", "Korsel 3D"; Helix = "helix", "Heliks 3D"; Alternate = "alternate", "Selang-seling"; Rubber = "rubber", "Kenyal"; Focus = "focus", "Fokus"; Random = "random", "Acak"; });
+options!(Animation { Slide = "slide", "Geser masuk"; Fade = "fade", "Pudar"; Mist = "mist", "Kabut"; Bounce = "bounce", "Pantul"; Flip = "flip", "Balik 3D"; Glitch = "glitch", "Glitch"; Typewriter = "typewriter", "Ketik"; Wave = "wave", "Gelombang"; Slam = "slam", "Hentak"; Spin = "spin", "Berputar"; Stretch = "stretch", "Tarik"; Splash = "splash", "Splash"; Neon = "neon", "Neon"; Assemble = "assemble", "Rakit"; Pop = "pop", "Letup"; Domino = "domino", "Domino"; Fall = "fall", "Jatuh"; Swing = "swing", "Ayun"; Tracking = "tracking", "Merapat"; Vortex = "vortex", "Pusaran"; Roll = "roll", "Gulung"; Breeze = "breeze", "Angin"; Refract = "refract", "Bias cahaya"; Tunnel = "tunnel", "Terowongan 3D"; Card = "card", "Kartu 3D"; Cube = "cube", "Kubus 3D"; Carousel = "carousel", "Korsel 3D"; Helix = "helix", "Heliks 3D"; Alternate = "alternate", "Selang-seling"; Rubber = "rubber", "Kenyal"; Focus = "focus", "Fokus"; Cloud = "cloud", "Awan"; Comic = "comic", "Komik"; Dash = "dash", "Ngebut"; Hop = "hop", "Lompat"; Balloon = "balloon", "Balon"; Doodle = "doodle", "Coretan"; Pancake = "pancake", "Gepeng"; Random = "random", "Acak"; });
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -57,6 +75,8 @@ pub struct Settings {
     pub language: Language,
     /// Tutorial awal sudah selesai atau dilewati.
     pub guided: bool,
+    /// Memasang versi baru dengan sendirinya.
+    pub updates: bool,
     pub theme: Theme,
     pub mode: Mode,
     pub source: Source,
@@ -94,6 +114,58 @@ pub struct Settings {
     pub decor_size: f32,
     pub offset_x: f32,
     pub offset_y: f32,
+    /// Khusus Utakaze Camera: alamat kamera pilihan (kosong = otomatis).
+    pub camera: String,
+    pub mirror: bool,
+    /// Letak lirik terhadap orang di kamera.
+    pub person: Person,
+    /// Efek yang mengelilingi orang. Menggantikan mode lirik selama dipilih.
+    pub effect: Effect,
+    /// Kata di efek kamera baru muncul saat dinyanyikan.
+    pub word_by_word: bool,
+    /// Seberapa gelap latar di belakang orang.
+    pub dim: f32,
+    pub filter: Filter,
+    /// Kekuatan filter dalam persen.
+    pub filter_amount: f32,
+    /// Cahaya dan warna, semuanya -100 sampai 100 dengan 0 = tidak diubah.
+    pub exposure: f32,
+    pub contrast: f32,
+    pub highlights: f32,
+    pub shadows: f32,
+    pub warmth: f32,
+    pub tint: f32,
+    pub saturation: f32,
+    /// Pinggir yang menggelap (0-100).
+    pub vignette: f32,
+    /// Color grading: warna (0-360 derajat) dan kekuatannya (0-100) di bagian gelap, tengah, dan terang.
+    pub shadow_hue: f32,
+    pub shadow_color: f32,
+    pub middle_hue: f32,
+    pub middle_color: f32,
+    pub light_hue: f32,
+    pub light_color: f32,
+    /// Bingkai, warnanya, dan stiker di pinggir gambar.
+    pub frame: Frame,
+    pub tone: Tone,
+    pub scraps: Scraps,
+    /// Berapa foto yang digabung menjadi satu, dan susunannya.
+    pub collage: Collage,
+    pub backdrop: Backdrop,
+    /// Kekuatan latar kabur dalam persen.
+    pub blur: f32,
+    /// Cara memisahkan orang dari latarnya.
+    pub cutout: Cutout,
+    pub hat: Hat,
+    pub glasses: Glasses,
+    pub extra: Extra,
+    /// Ukuran foto dan video.
+    pub quality: Quality,
+    pub timer: Timer,
+    /// Suara yang ikut direkam di video.
+    pub sound: Sound,
+    /// Jendela kamera selalu di depan jendela lain.
+    pub camera_on_top: bool,
 }
 
 impl Default for Settings {
@@ -101,6 +173,7 @@ impl Default for Settings {
         Settings {
             language: Language::Indonesia,
             guided: true,
+            updates: true,
             theme: Theme::Santai,
             mode: Mode::Scatter,
             source: Source::Auto,
@@ -135,11 +208,56 @@ impl Default for Settings {
             decor_size: 100.0,
             offset_x: 0.0,
             offset_y: 0.0,
+            camera: String::new(),
+            mirror: true,
+            person: Person::Around,
+            effect: Effect::Off,
+            word_by_word: true,
+            dim: 25.0,
+            filter: Filter::Off,
+            filter_amount: 100.0,
+            exposure: 0.0,
+            contrast: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
+            warmth: 0.0,
+            tint: 0.0,
+            saturation: 0.0,
+            vignette: 0.0,
+            shadow_hue: 210.0,
+            shadow_color: 0.0,
+            middle_hue: 330.0,
+            middle_color: 0.0,
+            light_hue: 40.0,
+            light_color: 0.0,
+            frame: Frame::Off,
+            tone: Tone::Cream,
+            scraps: Scraps::Off,
+            collage: Collage::Off,
+            backdrop: Backdrop::Plain,
+            blur: 50.0,
+            cutout: Cutout::Auto,
+            hat: Hat::Off,
+            glasses: Glasses::Off,
+            extra: Extra::Off,
+            quality: Quality::Hd,
+            timer: Timer::Off,
+            sound: Sound::Song,
+            camera_on_top: false,
         }
     }
 }
 
 impl Settings {
+    /// Mengembalikan cahaya dan warna seperti semula.
+    pub fn reset_grade(&mut self) {
+        let plain = Settings::default();
+        (self.exposure, self.contrast, self.highlights, self.shadows) = (plain.exposure, plain.contrast, plain.highlights, plain.shadows);
+        (self.warmth, self.tint, self.saturation, self.vignette) = (plain.warmth, plain.tint, plain.saturation, plain.vignette);
+        (self.shadow_hue, self.middle_hue, self.light_hue) = (plain.shadow_hue, plain.middle_hue, plain.light_hue);
+        (self.shadow_color, self.middle_color, self.light_color) = (0.0, 0.0, 0.0);
+    }
+
     /// Menjaga setiap angka tetap di dalam batasnya.
     pub fn clamp(&mut self) {
         for (value, min, max) in [
@@ -157,6 +275,23 @@ impl Settings {
             (&mut self.depth, 0.0, 100.0),
             (&mut self.decor_amount, 3.0, 30.0),
             (&mut self.decor_size, 50.0, 250.0),
+            (&mut self.dim, 0.0, 80.0),
+            (&mut self.filter_amount, 0.0, 100.0),
+            (&mut self.exposure, -100.0, 100.0),
+            (&mut self.contrast, -100.0, 100.0),
+            (&mut self.highlights, -100.0, 100.0),
+            (&mut self.shadows, -100.0, 100.0),
+            (&mut self.warmth, -100.0, 100.0),
+            (&mut self.tint, -100.0, 100.0),
+            (&mut self.saturation, -100.0, 100.0),
+            (&mut self.vignette, 0.0, 100.0),
+            (&mut self.shadow_hue, 0.0, 360.0),
+            (&mut self.shadow_color, 0.0, 100.0),
+            (&mut self.middle_hue, 0.0, 360.0),
+            (&mut self.middle_color, 0.0, 100.0),
+            (&mut self.light_hue, 0.0, 360.0),
+            (&mut self.light_color, 0.0, 100.0),
+            (&mut self.blur, 0.0, 100.0),
             (&mut self.offset_x, -10000.0, 10000.0),
             (&mut self.offset_y, -10000.0, 10000.0),
         ] {
@@ -166,7 +301,13 @@ impl Settings {
 
     /// Kembali ke awal, kecuali bahasa dan tutorial yang sudah selesai.
     pub fn reset(&mut self) {
-        *self = Settings { language: self.language, guided: self.guided, ..Settings::default() };
+        *self = Settings { language: self.language, guided: self.guided, updates: self.updates, camera: std::mem::take(&mut self.camera), ..Settings::default() };
+    }
+
+    /// Nilai awal Utakaze Camera: teksnya lebih besar, karena jendelanya sering dikecilkan.
+    pub fn reset_camera(&mut self) {
+        self.reset();
+        self.font_size = 36.0;
     }
 
     /// Mengambil setiap nilai yang masih sah. Nilai yang rusak memakai nilai awal.

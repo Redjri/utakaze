@@ -1,5 +1,5 @@
 //! Thread utama: jendela kontrol, ikon di dekat jam, dan shortcut keyboard.
-use super::{core::{self, Message, Shared}, wide, Mailbox, Window, MAIN_CLASS};
+use super::{album, update, crash, core::{self, Message, Shared}, screen, wide, App as Kind, Mailbox, Window};
 use crate::{
     art::Emblem,
     control::{Command, Control, Outcome, View, HEIGHT, WIDTH},
@@ -28,6 +28,8 @@ use windows::{
 pub const VIEW_CHANGED: u32 = WM_APP + 1;
 pub const OPEN: u32 = WM_APP + 2;
 const TRAY: u32 = WM_APP + 3;
+/// Kabar baru tentang pembaruan aplikasi.
+pub const UPDATED: u32 = WM_APP + 4;
 const CONTROL_CLASS: PCWSTR = w!("UtakazeControl");
 const TICK: usize = 1;
 const SAVE: usize = 2;
@@ -45,6 +47,7 @@ enum Later {
 }
 
 struct App {
+    kind: Kind,
     main: HWND,
     control: Option<(HWND, Control)>,
     settings: Settings,
@@ -107,8 +110,17 @@ fn folder(name: &str) -> PathBuf {
     PathBuf::from(std::env::var_os("APPDATA").unwrap_or_else(|| ".".into())).join(name)
 }
 
+thread_local! {
+    /// Nama aplikasi ini, juga nama folder datanya.
+    static NAME: std::cell::Cell<&'static str> = const { std::cell::Cell::new("Utakaze") };
+}
+
+fn name() -> &'static str {
+    NAME.get()
+}
+
 fn font_folder() -> PathBuf {
-    folder("Utakaze").join("fonts")
+    folder(name()).join("fonts")
 }
 
 fn own_fonts() -> Vec<String> {
@@ -148,7 +160,7 @@ unsafe fn add_shortcut() -> windows::core::Result<()> {
     let place = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None)?;
     let desktop = place.to_string();
     CoTaskMemFree(Some(place.0 as _));
-    let target = PathBuf::from(desktop.map_err(|_| Error::from(E_FAIL))?).join("Utakaze.lnk");
+    let target = PathBuf::from(desktop.map_err(|_| Error::from(E_FAIL))?).join(format!("{}.lnk", name()));
 
     let path = |path: &std::path::Path| path.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
     let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
@@ -159,7 +171,10 @@ unsafe fn add_shortcut() -> windows::core::Result<()> {
     link.cast::<IPersistFile>()?.Save(PCWSTR(path(&target).as_ptr()), true)
 }
 
-pub unsafe fn run() {
+pub unsafe fn run(kind: Kind) {
+    NAME.set(kind.name);
+    let title = wide(kind.name);
+    let title = PCWSTR(title.as_ptr());
     let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     let instance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
     let class = |name, procedure| WNDCLASSW {
@@ -170,16 +185,23 @@ pub unsafe fn run() {
         hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
         ..Default::default()
     };
-    RegisterClassW(&class(MAIN_CLASS, main_procedure as _));
+    RegisterClassW(&class(kind.main_class, main_procedure as _));
     RegisterClassW(&class(CONTROL_CLASS, control_procedure as _));
-    let main = CreateWindowExW(Default::default(), MAIN_CLASS, w!("Utakaze"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None).expect("jendela utama");
+    let main = CreateWindowExW(Default::default(), kind.main_class, title, WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None).expect("jendela utama");
 
-    let data = folder("Utakaze");
-    crate::settings::copy_old_data(&folder("Kangetsu Rust"), &data);
+    let data = folder(kind.name);
+    crash::watch(data.clone());
+    if !kind.camera {
+        crate::settings::copy_old_data(&folder("Kangetsu Rust"), &data);
+    }
     let store = SettingsStore::new(&data);
     let new = store.is_new();
-    let mut settings = store.load(Some(&folder("Kangetsu Desktop Lyrics").join("settings.json")));
+    let old = folder("Kangetsu Desktop Lyrics").join("settings.json");
+    let mut settings = store.load((!kind.camera).then_some(old.as_path()));
     if new {
+        if kind.camera {
+            settings.reset_camera();
+        }
         // Pertama kali: ikuti bahasa Windows dan tampilkan tutorial
         let indonesian = GetUserDefaultUILanguage() & 0x3ff == 0x21;
         settings.language = if indonesian { Language::Indonesia } else { Language::English };
@@ -189,12 +211,14 @@ pub unsafe fn run() {
     apply_font(&settings);
     let (mailbox, receiver) = Mailbox::new();
     let shared = Arc::new(Mutex::new(Shared::default()));
-    let overlay = core::spawn(receiver, mailbox.clone(), shared.clone(), Window(main.0 as isize), settings.clone(), data.join("lyrics-cache"));
+    let overlay = core::spawn(receiver, mailbox.clone(), shared.clone(), Window(main.0 as isize), settings.clone(), data.join("lyrics-cache"), kind.parts);
     let sessions = mailbox.clone();
     crate::music::session::watch(move |found| sessions.send(Message::Sessions(found)));
 
+    update::allow(settings.updates);
+    update::watch(kind.file, Window(main.0 as isize));
     APP.set(Some(App {
-        main, control: None, settings, store, view: View::default(), view_at: Instant::now(), second: -1,
+        kind, main, control: None, settings, store, view: View::default(), view_at: Instant::now(), second: -1,
         shared, mailbox: mailbox.clone(), icon: HICON::default(), icon_theme: None, moved_at: None,
     }));
     with_app(|app| {
@@ -226,6 +250,7 @@ impl App {
     fn changed(&mut self) {
         self.settings.clamp();
         apply_font(&self.settings);
+        update::allow(self.settings.updates);
         self.mailbox.send(Message::Settings(Box::new(self.settings.clone())));
         // Menggeser slider mengirim banyak perubahan, cukup simpan yang terakhir
         unsafe { SetTimer(Some(self.main), SAVE, 600, None); }
@@ -241,6 +266,20 @@ impl App {
     fn command(&mut self, command: Command) -> Option<Later> {
         match command {
             Command::Quit => unsafe { PostQuitMessage(0) },
+            Command::CheckUpdate => update::check(self.kind.file, Window(self.main.0 as isize)),
+            Command::Restart => {
+                if update::restart() {
+                    unsafe { PostQuitMessage(0) }
+                }
+            }
+            Command::OpenEditor => {
+                let page = wide(crate::update::EDITOR);
+                unsafe { ShellExecuteW(None, w!("open"), PCWSTR(page.as_ptr()), None, None, SW_SHOWNORMAL) };
+            }
+            Command::OpenReleases => {
+                let page = wide(&format!("https://github.com/{}/releases/latest", crate::update::REPO));
+                unsafe { ShellExecuteW(None, w!("open"), PCWSTR(page.as_ptr()), None, None, SW_SHOWNORMAL) };
+            }
             Command::PickTextColor => return Some(Later::PickColor { highlight: false, current: self.settings.text_color }),
             Command::PickHighlightColor => return Some(Later::PickColor { highlight: true, current: self.settings.highlight_color }),
             Command::AddFont => return Some(Later::AddFont),
@@ -250,6 +289,12 @@ impl App {
                 let _ = std::fs::create_dir_all(&folder);
                 let folder = wide(&folder.to_string_lossy());
                 unsafe { ShellExecuteW(None, w!("open"), PCWSTR(folder.as_ptr()), None, None, SW_SHOWNORMAL) };
+            }
+            Command::OpenAlbum => {
+                if let Some(folder) = album::folder() {
+                    let folder = wide(&folder.to_string_lossy());
+                    unsafe { ShellExecuteW(None, w!("open"), PCWSTR(folder.as_ptr()), None, None, SW_SHOWNORMAL) };
+                }
             }
             other => self.mailbox.send(Message::Command(other)),
         }
@@ -323,13 +368,28 @@ impl App {
             let _ = AdjustWindowRectExForDpi(&mut area, WS_OVERLAPPEDWINDOW, false, Default::default(), (scale * 96.0) as u32);
             let (width, height) = (area.right - area.left, area.bottom - area.top);
             let (x, y) = ((GetSystemMetrics(SM_CXSCREEN) - width) / 2, (GetSystemMetrics(SM_CYSCREEN) - height) / 3);
-            let Ok(window) = CreateWindowExW(Default::default(), CONTROL_CLASS, w!("Utakaze"), WS_OVERLAPPEDWINDOW, x.max(0), y.max(0), width, height, None, None, None, None) else { return };
+            let (mut x, mut y) = (x, y);
+            if self.kind.camera {
+                // Di sebelah kanan jendela kamera, supaya liriknya tetap terlihat
+                let mut work = RECT::default();
+                let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut work as *mut RECT as _), Default::default());
+                x = work.right - screen::margin(work, scale, screen::first_width(work, scale)) - width;
+                y = work.top + (work.bottom - work.top - height).max(0) / 2;
+            }
+            let title = wide(&if self.kind.camera { format!("{} - {}", name(), t("Pengaturan")) } else { name().to_string() });
+            let Ok(window) = CreateWindowExW(Default::default(), CONTROL_CLASS, PCWSTR(title.as_ptr()), WS_OVERLAPPEDWINDOW, x.max(0), y.max(0), width, height, None, None, None, None) else { return };
             SendMessageW(window, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(self.icon.0 as isize)));
             SendMessageW(window, WM_SETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(self.icon.0 as isize)));
             let mut control = Control::new(1, 1, scale);
+            control.camera = self.kind.camera;
             control.own_fonts = own_fonts();
+            control.update = update::state();
             if first {
                 control.start_opening();
+            }
+            if self.kind.camera && self.settings.camera_on_top {
+                // Tanpa ini, jendela kamera akan menutupi pengaturannya
+                let _ = SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
             self.control = Some((window, control));
             self.paint_title_bar();
@@ -406,7 +466,12 @@ impl App {
         self.view = shared.view.clone();
         self.view_at = Instant::now();
         let moved = shared.moved.take();
+        let changes = std::mem::take(&mut shared.changes);
         drop(shared);
+        if !changes.is_empty() {
+            changes.into_iter().for_each(|change| change(&mut self.settings));
+            return self.changed();
+        }
         if let Some((x, y)) = moved {
             (self.settings.offset_x, self.settings.offset_y) = (x, y);
             self.changed();
@@ -414,6 +479,14 @@ impl App {
             self.soften();
             self.redraw(true);
         }
+    }
+
+    fn updated(&mut self) {
+        if let Some((_, control)) = &mut self.control {
+            control.update = update::state();
+        }
+        self.soften();
+        self.redraw(true);
     }
 
     fn tray(&self) -> NOTIFYICONDATAW {
@@ -426,7 +499,7 @@ impl App {
             hIcon: self.icon,
             ..Default::default()
         };
-        for (target, letter) in data.szTip.iter_mut().zip("Utakaze".encode_utf16()) {
+        for (target, letter) in data.szTip.iter_mut().zip(name().encode_utf16()) {
             *target = letter;
         }
         data
@@ -559,7 +632,7 @@ unsafe fn run_later(later: Later) {
             let length = file.iter().position(|c| *c == 0).unwrap_or(file.len());
             let Some(name) = add_font(std::path::Path::new(&String::from_utf16_lossy(&file[..length]))) else {
                 let message = wide(t("File ini bukan font yang bisa dibaca."));
-                MessageBoxW(Some(owner), PCWSTR(message.as_ptr()), w!("Utakaze"), MB_ICONWARNING);
+                MessageBoxW(Some(owner), PCWSTR(message.as_ptr()), PCWSTR(wide(name()).as_ptr()), MB_ICONWARNING);
                 return;
             };
             with_app(|app| {
@@ -587,17 +660,17 @@ unsafe fn run_later(later: Later) {
                 return;
             }
             let (text, icon) = match done {
-                Ok(()) => ("Pintasan Utakaze sudah ada di desktop. Kalau Utakaze.exe nanti dipindahkan, buat pintasannya sekali lagi.", MB_ICONINFORMATION),
+                Ok(()) => ("Pintasannya sudah ada di desktop. Kalau file aplikasinya nanti dipindahkan, buat pintasannya sekali lagi.", MB_ICONINFORMATION),
                 Err(_) => ("Pintasan tidak bisa dibuat di desktop.", MB_ICONWARNING),
             };
             let message = wide(t(text));
-            MessageBoxW(Some(owner), PCWSTR(message.as_ptr()), w!("Utakaze"), icon);
+            MessageBoxW(Some(owner), PCWSTR(message.as_ptr()), PCWSTR(wide(name()).as_ptr()), icon);
         }
         Later::TrayMenu => {
-            let Some((main, visible)) = with_app(|app| (app.main, app.view.visible)) else { return };
+            let Some((main, visible, camera)) = with_app(|app| (app.main, app.view.visible, app.kind.camera)) else { return };
             let Ok(menu) = CreatePopupMenu() else { return };
             let items = [(1, "Buka pengaturan"), (2, if visible { "Sembunyikan lirik" } else { "Tampilkan lirik" }), (3, "Geser lirik"), (0, ""), (4, "Keluar")];
-            for (id, label) in items {
+            for (id, label) in items.into_iter().filter(|item| !(camera && item.0 == 3)) {
                 let label = wide(t(label));
                 let _ = AppendMenuW(menu, if id == 0 { MF_SEPARATOR } else { MF_STRING }, id, PCWSTR(label.as_ptr()));
             }
@@ -620,6 +693,7 @@ unsafe fn run_later(later: Later) {
 unsafe extern "system" fn main_procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match message {
         VIEW_CHANGED => { with_app(App::view_changed); }
+        UPDATED => { with_app(App::updated); }
         OPEN => { with_app(|app| app.open(false)); }
         WM_TIMER if w.0 == SAVE => {
             let _ = KillTimer(Some(window), SAVE);

@@ -1,0 +1,43 @@
+#!/bin/bash
+# Menyusun Utakaze Camera untuk Android tanpa Android Studio. Dijalankan di Linux (Ubuntu/Debian):
+#   sudo apt install aapt apksigner zipalign dalvik-exchange libandroid-23-java openjdk-21-jdk-headless lld
+#   rustup target add wasm32-unknown-unknown
+#   bash tools/build_android.sh
+# Hasilnya Utakaze-Camera.apk di folder proyek.
+set -e
+cd "$(dirname "$0")/.."
+SDK=${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}
+KEY=android/utakaze.keystore
+OUT=target/android
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+IFS=. read -r a b c <<< "$VERSION"
+CODE=$((a * 10000 + b * 100 + c))
+rm -rf $OUT && mkdir -p $OUT/assets/www/fonts $OUT/classes $OUT/gen
+
+echo "1. Inti Rust menjadi WebAssembly"
+if [ -z "$SKIP_RUST" ]; then
+  (cd android/core && RUSTFLAGS="-C target-feature=+simd128,+bulk-memory,+nontrapping-fptoint" cargo build --release --target wasm32-unknown-unknown)
+fi
+cp android/core/target/wasm32-unknown-unknown/release/utakaze_phone.wasm $OUT/assets/www/utakaze.wasm
+cp android/web/* $OUT/assets/www/
+rm $OUT/assets/www/sw.js $OUT/assets/www/manifest.webmanifest # hanya untuk versi iPhone dan browser
+cp assets/fonts/{zen-kaku-gothic-new,anton,pacifico,caveat,bangers,permanent-marker,press-start-2p}-*.ttf assets/fonts/LICENSE-{zen-kaku-gothic-new,anton,pacifico,caveat,bangers,permanent-marker,press-start-2p}.txt $OUT/assets/www/fonts/
+
+echo "2. Bagian Java"
+aapt package -f -m -J $OUT/gen -M android/app/AndroidManifest.xml -S android/app/res -I "$SDK"
+javac -nowarn -source 8 -target 8 -Xlint:-options -bootclasspath "$SDK" -d $OUT/classes $(find android/app/src $OUT/gen -name '*.java')
+dalvik-exchange --dex --min-sdk-version=26 --output=$OUT/classes.dex $OUT/classes
+
+echo "3. APK"
+aapt package -f -M android/app/AndroidManifest.xml -S android/app/res -A $OUT/assets -I "$SDK" -0 arsc -0 wasm \
+  --version-name "$VERSION" --version-code "$CODE" -F $OUT/plain.apk
+(cd $OUT && aapt add plain.apk classes.dex > /dev/null)
+zipalign -f 4 $OUT/plain.apk $OUT/aligned.apk
+if [ ! -f $KEY ]; then
+  # Kunci ini milik Anda. HP hanya mau memperbarui aplikasi yang ditandatangani kunci yang sama.
+  keytool -genkeypair -keystore $KEY -storepass utakaze -keypass utakaze -alias utakaze -keyalg RSA -keysize 3072 -validity 10950 -dname "CN=Utakaze" 2> /dev/null
+  echo "   Kunci baru dibuat di $KEY. Simpan baik-baik dan jangan dibagikan."
+fi
+apksigner sign --ks $KEY --ks-pass pass:utakaze --out Utakaze-Camera.apk $OUT/aligned.apk
+rm -f Utakaze-Camera.apk.idsig
+apksigner verify Utakaze-Camera.apk && ls -lh Utakaze-Camera.apk

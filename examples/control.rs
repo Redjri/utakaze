@@ -37,4 +37,11 @@ fn main() {
             }
         }
     }
+    // Halaman Kamera di Utakaze Camera
+    for language in Language::ALL {
+        let mut control = Control::new(WIDTH as u32, HEIGHT as u32, 1.0);
+        control.camera = true;
+        control.draw(&view, &Settings { language: *language, theme: Theme::Bulan, ..Default::default() });
+        control.image().save_png(format!("{folder}/{}-camera.png", language.label())).unwrap();
+    }
 }

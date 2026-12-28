@@ -26,12 +26,12 @@ fn main() {
             let now = (i + 100) as f64 / 50.0;
             if i % 30 == 0 { overlay.hit(0.7); }
             if i < 0 {
-                let frame = Frame { now, delta: 0.02, position: from + now - 2.0, playing: true, settings: &settings, screen: (width as f32, height as f32), scale: 1.0, opacity: 1.0, touches: &touches, turn: None };
+                let frame = Frame { now, delta: 0.02, position: from + now - 2.0, playing: true, settings: &settings, screen: (width as f32, height as f32), scale: 1.0, opacity: 1.0, touches: &touches, turn: None, avoid: None, body: None, outline: None };
                 overlay.draw(&frame, &mut |_, _| {});
                 continue;
             }
             let mut image: Vec<u8> = back.chunks_exact(4).flat_map(|p| [p[0] / 5 * 3, p[1] / 5 * 3, p[2] / 5 * 3]).collect();
-            let frame = Frame { now, delta: 0.02, position: from + now - 2.0, playing: true, settings: &settings, screen: (width as f32, height as f32), scale: 1.0, opacity: 1.0, touches: &touches, turn: None };
+            let frame = Frame { now, delta: 0.02, position: from + now - 2.0, playing: true, settings: &settings, screen: (width as f32, height as f32), scale: 1.0, opacity: 1.0, touches: &touches, turn: None, avoid: None, body: None, outline: None };
             overlay.draw(&frame, &mut |_, c: &Canvas| for (j, p) in c.pixels.iter().enumerate() {
                 let (x, y) = (c.x as usize + j % c.width, c.y as usize + j / c.width);
                 if x >= width || y >= height { continue; }

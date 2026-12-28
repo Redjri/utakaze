@@ -1,20 +1,28 @@
 //! Thread overlay: mengikuti lagu, meminta lirik, dan menggambar lirik di layar.
 //! Terpisah dari jendela kontrol, jadi lirik tetap mulus saat jendela itu digeser.
-use super::{http, layers::{Layer, Layers}, ui, unix_ms, Mailbox, Window};
+use super::{album, bridge::{self, Bridge}, camera, http, layers::{Layer, Layers}, recorder, screen::{self, Display, Pointer}, ui, unix_ms, Mailbox, Parts, Window};
 use crate::{
     canvas::{Affine, Canvas, Draw},
-    control::{Command, Player, View},
+    collage::{self, compose, layout},
+    control::{Command, Player, View, Sharing},
     language::t,
     lyrics::{matching::from_browser, service::LyricsService, Lyrics, Status, Track},
     music::{self, demo, demo::DemoPlayer, loopback, position::PositionEstimator, Session},
-    overlay::{Frame, Overlay, Song},
-    settings::{Color, Decor, Font, Mode, Performance, Settings, Source, Weight},
+    overlay::{Frame, Overlay, Song, BACK, FRONT},
+    person::{Follow, Seat},
+    film::nv12,
+    settings::{Backdrop, Collage, Color, Cutout, Decor, Effect, Filter, Font, Frame as Border, Scraps, Tone, Mode, Performance, Person, Quality, Settings, Source, Timer, Weight},
+    look::{Grade, Style},
+    shutter::{hit, Button, Now, Shutter},
+    stage::{develop, Stage},
+    studio::Order,
+    wear::Outfit,
     text::{Fonts, MIDDLE},
 };
 use std::{
     cell::RefCell,
     path::PathBuf,
-    sync::{atomic::{AtomicBool, Ordering}, mpsc::Receiver, Arc, Mutex},
+    sync::{atomic::{AtomicBool, Ordering}, mpsc::{channel, sync_channel, Receiver, SyncSender}, Arc, Mutex},
     time::Instant,
 };
 use windows::Win32::{
@@ -31,6 +39,15 @@ pub enum Message {
     Sessions(Vec<Session>),
     Lyrics(String, Result<Lyrics, String>),
     Heard(loopback::Heard),
+    Camera(camera::Report),
+    /// Tombol di jendela kamera ditekan.
+    Press(Button),
+    /// Kabar singkat untuk ditampilkan di jendela kamera.
+    News(&'static str),
+    /// Video selesai ditulis, atau gagal.
+    Recorded(Result<(), i32>),
+    /// Kamera virtual selesai dipasang atau dilepas.
+    Setup { install: bool, done: bool },
     Quit,
 }
 
@@ -40,6 +57,8 @@ pub struct Shared {
     pub view: View,
     /// Pergeseran lirik yang baru saja diubah lewat mouse.
     pub moved: Option<(f32, f32)>,
+    /// Perubahan pengaturan dari tombol di jendela kamera.
+    pub changes: Vec<fn(&mut Settings)>,
 }
 
 const SLEEP_AFTER: f64 = 4.0;
@@ -90,7 +109,54 @@ struct Lookup {
 /// Panjang lagu yang berubah sebanyak ini berarti pencarian tadi memakai data lama.
 const DURATION_CHANGED: f64 = 1.5;
 
+/// Bagian khusus Utakaze Camera: lirik digambar di atas gambar kamera, bukan di desktop.
+struct Studio {
+    display: Display,
+    stage: Stage,
+    seat: Seat,
+    follow: Follow,
+    /// Ukuran jendela terakhir, dan sejak kapan.
+    area: ((usize, usize), f64),
+    shared: Arc<camera::Shared>,
+    reader: Option<std::thread::JoinHandle<()>>,
+    parts: Parts,
+    pointer: Arc<Pointer>,
+    shutter: Shutter,
+    /// Seberapa terlihat tombolnya (0-1).
+    buttons: f32,
+    /// Kapan foto diambil, selama masih menghitung mundur.
+    photo_at: Option<f64>,
+    flash: f32,
+    news: Option<(String, f64)>,
+    film: Option<Film>,
+    /// Video yang masih ditulis sampai selesai.
+    writing: Option<std::thread::JoinHandle<()>>,
+    /// Jalan ke kamera virtual, kalau sudah dipasang.
+    bridge: Option<Bridge>,
+    small: Vec<u32>,
+    /// Bingkai dan stiker yang sudah digambar, dan untuk pilihan apa.
+    trim: Option<(Trim, Canvas)>,
+    /// Foto kolase yang sudah diambil.
+    shots: Vec<collage::Shot>,
+}
+
+type Trim = (Border, Tone, Scraps, usize, usize);
+
+/// Video yang sedang direkam.
+struct Film {
+    shots: SyncSender<recorder::Shot>,
+    used: Receiver<Vec<u32>>,
+    size: (usize, usize),
+    since: f64,
+    next: f64,
+}
+
+const NEWS_TIME: f64 = 4.0;
+/// Tombol menghilang setelah mouse diam selama ini, dalam milidetik.
+const BUTTONS_TIME: f64 = 2500.0;
+
 pub struct Core {
+    studio: Option<Studio>,
     mailbox: Mailbox,
     shared: Arc<Mutex<Shared>>,
     ui: Window,
@@ -134,9 +200,10 @@ pub struct Core {
     measured: f64,
 }
 
-pub fn spawn(receiver: Receiver<Message>, mailbox: Mailbox, shared: Arc<Mutex<Shared>>, ui: Window, settings: Settings, cache: PathBuf) -> std::thread::JoinHandle<()> {
+pub fn spawn(receiver: Receiver<Message>, mailbox: Mailbox, shared: Arc<Mutex<Shared>>, ui: Window, settings: Settings, cache: PathBuf, parts: Option<Parts>) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut core = Core {
+            studio: None,
             mailbox, shared, ui, cache,
             drawn: settings.clone(),
             settings,
@@ -172,6 +239,9 @@ pub fn spawn(receiver: Receiver<Message>, mailbox: Mailbox, shared: Arc<Mutex<Sh
             frames: 0,
             measured: f64::MIN,
         };
+        if let Some(parts) = parts {
+            core.open_studio(parts);
+        }
         core.run(receiver);
     })
 }
@@ -213,6 +283,14 @@ impl Core {
             while let Ok(message) = receiver.try_recv() {
                 if matches!(message, Message::Quit) {
                     self.listen(false);
+                    if let Some(mut studio) = self.studio.take() {
+                        // Tunggu sampai kameranya benar-benar mati
+                        studio.shared.stop.store(true, Ordering::Relaxed);
+                        let _ = studio.reader.take().map(|reader| reader.join());
+                        // Videonya diselesaikan dulu, supaya bisa diputar
+                        studio.film = None;
+                        let _ = studio.writing.take().map(|writing| writing.join());
+                    }
                     self.editor = None;
                     self.layers.clear();
                     return;
@@ -228,7 +306,7 @@ impl Core {
                 self.measure_screen();
             }
             let opacity = self.wakefulness(now);
-            let wait = if self.awake {
+            let wait = if self.awake || self.studio.is_some() {
                 // Pesan Windows bisa membangunkan kita lebih awal. Tetap tunggu jadwalnya,
                 // supaya tidak menggambar lebih sering dari yang bisa ditampilkan layar.
                 if now >= next_frame {
@@ -267,7 +345,8 @@ impl Core {
             self.refresh_time = 1.0 / if (50.0..=500.0).contains(&rate) { rate } else { 60.0 };
             // Game atau video layar penuh sedang berjalan
             let state = SHQueryUserNotificationState();
-            self.fullscreen = state.is_ok_and(|state| state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN);
+            // Jendela kamera yang sedang layar penuh bukan game
+            self.fullscreen = self.studio.is_none() && state.is_ok_and(|state| state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN);
         }
         self.plan();
     }
@@ -284,6 +363,8 @@ impl Core {
             _ if self.eased => (rate / 30.0).round(),
             Performance::Light => (rate / 30.0).round(),
             Performance::Balanced => (rate / 60.0).round(),
+            // Kamera paling cepat 60 gambar per detik
+            Performance::Smooth if self.studio.is_some() => (rate / 60.0).round(),
             Performance::Smooth => (rate / 121.0).ceil(),
         };
         // Selalu kelipatan dari layar, supaya jarak antargambar tetap sama
@@ -342,6 +423,7 @@ impl Core {
                 self.settings = *settings;
                 crate::language::set(self.settings.language);
                 self.plan();
+                self.direct_camera();
                 if self.settings.mode == Mode::Scatter {
                     self.set_editing(false);
                 }
@@ -374,7 +456,41 @@ impl Core {
                 self.view.beat_error = !working;
                 self.publish();
             }
+            Message::Camera((state, cameras)) => {
+                (self.view.camera, self.view.cameras) = (state, cameras);
+                self.publish();
+            }
+            Message::Press(button) => self.press(button),
+            Message::News(text) => self.tell(text),
+            Message::Setup { install, done } => {
+                self.share_camera();
+                self.tell(match (done, install) {
+                    (false, _) => "Kamera virtual tidak bisa diubah. Izinkan saat Windows bertanya.",
+                    (true, true) => "Kamera virtual terpasang. Buka lagi Discord supaya kameranya muncul.",
+                    (true, false) => "Kamera virtual dilepas.",
+                });
+            }
+            Message::Recorded(done) => {
+                if let Some(studio) = &mut self.studio {
+                    studio.film = None;
+                    let _ = studio.writing.take().map(|writing| writing.join());
+                }
+                self.view.recording = false;
+                self.publish();
+                match done {
+                    Ok(()) => self.tell("Video tersimpan"),
+                    // Kodenya membantu mencari penyebabnya
+                    Err(code) => self.tell_text(format!("{} ({code:08X})", t("Video tidak bisa direkam. Di Windows edisi N, pasang Media Feature Pack dulu."))),
+                }
+            }
             Message::Command(command) => match command {
+                Command::Photo => self.press(Button::Photo),
+                Command::Record => self.press(Button::Record),
+                Command::ShareCamera | Command::UnshareCamera => {
+                    if let Some(studio) = &self.studio {
+                        (studio.parts.share)(command == Command::ShareCamera, self.mailbox.clone());
+                    }
+                }
                 Command::ToggleVisible => {
                     self.view.visible = !self.view.visible;
                     if !self.view.visible {
@@ -424,7 +540,7 @@ impl Core {
                 if !self.track_key.is_empty() || self.view.status != Status::Idle {
                     self.track_key.clear();
                     self.lookup = None;
-                    self.view = View { visible: self.view.visible, editing: self.view.editing, beat_error: self.view.beat_error, ..View::default() };
+                    self.view = View { visible: self.view.visible, editing: self.view.editing, beat_error: self.view.beat_error, camera: self.view.camera, cameras: std::mem::take(&mut self.view.cameras), recording: self.view.recording, sharing: self.view.sharing, ..View::default() };
                     self.set_song(Vec::new());
                 }
             }
@@ -541,7 +657,228 @@ impl Core {
         }
     }
 
+    fn open_studio(&mut self, parts: Parts) {
+        let Some((window, pointer)) = screen::open(self.ui, self.mailbox.clone()) else { return };
+        let shared = Arc::new(camera::Shared::default());
+        self.studio = Some(Studio {
+            display: Display::new(window), stage: Stage::default(), seat: Seat::default(), follow: Follow::default(), area: ((0, 0), 0.0), shared: shared.clone(), reader: None,
+            parts, pointer, shutter: Shutter::default(), buttons: 0.0, photo_at: None, flash: 0.0, news: None, film: None, writing: None, bridge: None, small: Vec::new(), trim: None, shots: Vec::new(),
+        });
+        let studio = self.studio.as_ref().unwrap();
+        *studio.shared.area.lock().unwrap() = studio.display.area();
+        self.direct_camera();
+        let reader = (parts.watch)(shared, self.mailbox.clone());
+        self.studio.as_mut().unwrap().reader = Some(reader);
+        self.share_camera();
+    }
+
+    /// Meneruskan pilihan pengguna ke thread kamera.
+    fn direct_camera(&mut self) {
+        let (settings, Some(studio)) = (&self.settings, &self.studio) else { return };
+        *studio.shared.wanted.lock().unwrap() = camera::Wanted {
+            id: settings.camera.clone(),
+            tall: if settings.quality == Quality::Full { 1080 } else { 720 },
+            order: Order {
+                size: (0, 0),
+                mirror: settings.mirror,
+                green: settings.cutout == Cutout::Green,
+                detect: settings.effect != Effect::Off || settings.person != Person::Front || settings.dim > 0.0 || settings.backdrop != Backdrop::Plain,
+                outfit: Outfit { hat: settings.hat, glasses: settings.glasses, extra: settings.extra },
+                style: Style { filter: settings.filter, amount: settings.filter_amount / 100.0, grade: Grade::of(settings), backdrop: settings.backdrop, blur: settings.blur / 100.0, dim: settings.dim / 100.0, wall: wall(settings) },
+            },
+        };
+        studio.display.set_topmost(settings.camera_on_top);
+    }
+
+    /// Menyiapkan kamera virtual sesuai yang terpasang sekarang.
+    fn share_camera(&mut self) {
+        let Some(studio) = &mut self.studio else { return };
+        let ready = (studio.parts.is_shared)();
+        studio.bridge = if ready { studio.bridge.take().or_else(Bridge::create) } else { None };
+        self.view.sharing = if ready { Sharing::Ready } else { Sharing::Missing };
+        self.publish();
+    }
+
+    fn tell(&mut self, text: &'static str) {
+        self.tell_text(t(text).into());
+    }
+
+    fn tell_text(&mut self, text: String) {
+        let now = self.now();
+        if let Some(studio) = &mut self.studio {
+            studio.news = Some((text, now));
+        }
+    }
+
+    fn press(&mut self, button: Button) {
+        let now = self.now();
+        let Some(studio) = &mut self.studio else { return };
+        let live = studio.shared.photo.lock().unwrap().is_some();
+        let change: fn(&mut Settings) = match button {
+            Button::Photo if live => {
+                let wait = seconds(self.settings.timer) as f64;
+                // Ditekan sekali lagi selama menghitung mundur: batal
+                studio.photo_at = if studio.photo_at.is_some() { None } else { Some(now + wait) };
+                studio.shots.clear();
+                return;
+            }
+            Button::Record if studio.film.is_some() => {
+                studio.film = None; // Perekamnya menyelesaikan videonya sendiri, lalu memberi kabar
+                return self.tell("Menyimpan video...");
+            }
+            Button::Record if live && studio.writing.is_none() => return self.start_film(now),
+            Button::Photo | Button::Record => return,
+            Button::Menu => {
+                unsafe { let _ = PostMessageW(Some(self.ui.handle()), ui::OPEN, WPARAM(0), LPARAM(0)); }
+                return;
+            }
+            Button::Timer => |s| s.timer = after(Timer::ALL, s.timer, 1),
+            Button::Next => |s| s.filter = after(Filter::ALL, s.filter, 1),
+            Button::Previous => |s| s.filter = after(Filter::ALL, s.filter, Filter::ALL.len() - 1),
+        };
+        self.shared.lock().unwrap().changes.push(change);
+        unsafe { let _ = PostMessageW(Some(self.ui.handle()), ui::VIEW_CHANGED, WPARAM(0), LPARAM(0)); }
+    }
+
+    fn start_film(&mut self, now: f64) {
+        let Some(studio) = &mut self.studio else { return };
+        let Some(file) = album::new_file("mp4") else { return self.tell("Folder Gambar tidak bisa dibuka.") };
+        let size = (studio.stage.width, studio.stage.height);
+        // Paling banyak 3 gambar menunggu. Kalau penyandinya kewalahan, sebagian gambar dilewati.
+        let ((shots, waiting), (used, spare)) = (sync_channel(3), channel());
+        let job = recorder::Job { file, size, sound: self.settings.sound, shots: waiting, used };
+        studio.writing = Some((studio.parts.record)(job, self.mailbox.clone()));
+        studio.film = Some(Film { shots, used: spare, size, since: now, next: now });
+        self.view.recording = true;
+        self.publish();
+    }
+
+    /// Menggambar kamera, lalu lirik di atasnya.
+    fn render_studio(&mut self, now: f64, delta: f32, opacity: f32) {
+        let position = self.position() + self.settings.timing as f64;
+        let panel = crate::presets::panel(self.settings.theme);
+        let Some(studio) = &mut self.studio else { return };
+        let watched = studio.bridge.as_ref().is_some_and(Bridge::is_read);
+        let sharing = match &studio.bridge {
+            Some(_) if watched => Sharing::Used,
+            Some(_) => Sharing::Ready,
+            None => Sharing::Missing,
+        };
+        if self.view.sharing != sharing {
+            self.view.sharing = sharing;
+            self.publish();
+        }
+        let Some(studio) = &mut self.studio else { return };
+        if studio.display.is_hidden() && studio.film.is_none() && !watched {
+            return;
+        }
+        // Selama jendelanya ditarik, tunggu dulu. Ukuran baru berarti liriknya disusun ulang.
+        let area = studio.display.area();
+        if area != studio.area.0 {
+            studio.area = (area, now);
+        }
+        let ready = now - studio.area.1 > 0.25 && area.0 > 0 && area.1 > 0;
+        let wanted = match self.settings.quality {
+            Quality::Light => Some(area).filter(|_| ready),
+            Quality::Hd => Some((1280, 720)),
+            Quality::Full => Some((1920, 1080)),
+        };
+        // Ukuran video tidak bisa berubah di tengah rekaman
+        if let Some(wanted) = wanted.filter(|_| studio.film.is_none()) {
+            *studio.shared.area.lock().unwrap() = wanted;
+        }
+        let area = *studio.shared.area.lock().unwrap();
+        let photo = studio.shared.photo.lock().unwrap().clone();
+        let photo = photo.as_deref();
+        studio.stage.begin(photo, crate::stage::fit(area, area), panel);
+        let screen = (studio.stage.width as f32, studio.stage.height as f32);
+        // Foto untuk kolase diambil tanpa bingkai, karena bingkainya dipasang di hasil akhirnya
+        let shoot = photo.is_some() && studio.photo_at.is_some_and(|time| now >= time);
+        let part = shoot && self.settings.collage != Collage::Off;
+        let wanted = (self.settings.frame, self.settings.tone, self.settings.scraps, studio.stage.width, studio.stage.height);
+        if wanted.0 == Border::Off && wanted.2 == Scraps::Off {
+            studio.trim = None;
+        } else if photo.is_some() && !part {
+            if studio.trim.as_ref().is_none_or(|trim| trim.0 != wanted) {
+                studio.trim = Some((wanted, collage::trim(wanted.0, wanted.1, wanted.2, wanted.3, wanted.4)));
+            }
+            studio.stage.add(&studio.trim.as_ref().unwrap().1, None, false);
+        }
+        let scale = screen.1 / 800.0;
+        let person = photo.and_then(|photo| photo.person.as_ref()).filter(|person| person.found);
+        let body = studio.follow.step(person, delta);
+        let mut settings = self.drawn.clone();
+        studio.seat.arrange(person, now, delta, &mut settings, screen, scale);
+        if self.awake {
+            let frame = Frame {
+                now, delta, position, screen, scale, opacity,
+                playing: self.view.playing,
+                settings: &settings,
+                touches: &self.touches,
+                turn: None, // Gambarnya selalu baru, jadi semua bagian digambar setiap kali
+                avoid: person.filter(|_| settings.person == Person::Around).map(|person| &person.grid),
+                body: Some(body),
+                outline: person.map(|person| &person.grid),
+            };
+            let (stage, behind) = (&mut studio.stage, settings.person != Person::Front);
+            self.overlay.draw(&frame, &mut |key, canvas| stage.add(canvas, photo, key & BACK != 0 || (key & FRONT == 0 && behind)));
+        }
+        if photo.is_none() {
+            studio.stage.add(&notice(t(self.view.camera.message()), scale, screen), None, false);
+        }
+        if shoot {
+            (studio.photo_at, studio.flash) = (None, 1.0);
+            let shot = (studio.stage.pixels.clone(), studio.stage.width, studio.stage.height);
+            let look = (self.settings.collage, self.settings.frame, self.settings.tone, self.settings.scraps);
+            let count = layout(look.0).0.len();
+            if part {
+                studio.shots.push(shot.clone());
+                if studio.shots.len() < count {
+                    // Beri waktu untuk berganti gaya
+                    studio.photo_at = Some(now + seconds(self.settings.timer).max(3) as f64);
+                    studio.news = Some((format!("{} {}/{count}", t("Foto"), studio.shots.len() + 1), now));
+                }
+            }
+            if !part || studio.shots.len() >= count {
+            let shots = std::mem::take(&mut studio.shots);
+            let mailbox = self.mailbox.clone();
+            std::thread::spawn(move || {
+                let (pixels, width, height) = if part { framed(&shots, look) } else { shot };
+                let saved = album::save_photo(&pixels, width, height).is_some();
+                mailbox.send(Message::News(if saved { "Foto tersimpan" } else { "Foto tidak bisa disimpan. Periksa ruang kosong di komputer." }));
+            });
+            }
+        }
+        studio.film(now);
+        if watched {
+            studio.share();
+        }
+
+        // Tombol dan kabar hanya di layar
+        let (size, scale) = (studio.display.area(), studio.display.scale());
+        let quiet = unix_ms() - studio.pointer.moved.load(Ordering::Relaxed) as f64;
+        let hover = hit(size, scale, studio.pointer.x.load(Ordering::Relaxed) as f32, studio.pointer.y.load(Ordering::Relaxed) as f32).filter(|_| quiet < BUTTONS_TIME);
+        studio.buttons = (studio.buttons + if quiet < BUTTONS_TIME { delta / 0.15 } else { -delta / 0.4 }).clamp(0.0, 1.0);
+        studio.flash = (studio.flash - delta / 0.35).max(0.0);
+        studio.news.take_if(|(_, since)| now - *since >= NEWS_TIME);
+        let state = Now {
+            shown: studio.buttons,
+            hover,
+            filter: t(self.settings.filter.label()),
+            timer: seconds(self.settings.timer),
+            recording: studio.film.as_ref().map(|film| now - film.since),
+            countdown: studio.photo_at.map(|time| time - now).filter(|left| *left > 0.0),
+            flash: studio.flash,
+            news: studio.news.as_ref().map(|(text, since)| (text.as_str(), ((NEWS_TIME - (now - since)) / 0.4) as f32)),
+        };
+        let shutter = &mut studio.shutter;
+        studio.display.show(&studio.stage, panel, |view| shutter.draw(view, scale, &state));
+    }
+
     fn render(&mut self, now: f64, delta: f32, opacity: f32) {
+        if self.studio.is_some() {
+            return self.render_studio(now, delta, opacity);
+        }
         let position = self.position() + self.settings.timing as f64;
         let frame = Frame {
             now, delta, position,
@@ -552,6 +889,9 @@ impl Core {
             opacity,
             touches: &self.touches,
             turn: (self.drawn.performance != Performance::Smooth && !self.eased).then_some(self.frames),
+            avoid: None,
+            body: None,
+            outline: None,
         };
         let origin = (self.area.left, self.area.top);
         self.layers.set_topmost(self.settings.always_on_top);
@@ -568,7 +908,7 @@ impl Core {
 
     /// Mode geser: sebuah bingkai muncul di belakang lirik dan bisa diseret dengan mouse.
     fn set_editing(&mut self, editing: bool) {
-        let editing = editing && self.settings.mode != Mode::Scatter;
+        let editing = editing && self.settings.mode != Mode::Scatter && self.studio.is_none();
         if editing == self.view.editing {
             return;
         }
@@ -610,6 +950,79 @@ impl Core {
             EditEvent::Done => self.set_editing(false),
         }
     }
+}
+
+/// Warna tema untuk mengganti latar kamera, sedikit lebih terang di bawah.
+fn wall(settings: &Settings) -> (u32, u32) {
+    let (dark, light) = (crate::presets::panel(settings.theme), settings.highlight_color);
+    let part = |a: u8, b: u8, share: f32| (a as f32 + (b as f32 - a as f32) * share) as u32;
+    let color = |share: f32| 0xff000000 | part(dark.0, light.0, share) << 16 | part(dark.1, light.1, share) << 8 | part(dark.2, light.2, share);
+    (color(0.06), color(0.34))
+}
+
+impl Studio {
+    /// Menitipkan gambar terbaru ke kamera virtual. Hanya saat ada yang melihatnya.
+    fn share(&mut self) {
+        let (Some(bridge), stage) = (&self.bridge, &self.stage) else { return };
+        let size = (stage.width, stage.height);
+        if size.0 <= bridge::MOST.0 && size.1 <= bridge::MOST.1 {
+            return bridge.write(size, |out| nv12(&stage.pixels, size.0, size.1, out));
+        }
+        let fitted = crate::stage::fit(size, bridge::MOST);
+        develop(|y| &stage.pixels[y * size.0..][..size.0], size, fitted, false, &mut self.small);
+        bridge.write(fitted, |out| nv12(&self.small, fitted.0, fitted.1, out));
+    }
+
+    /// Menyerahkan gambar terbaru ke perekam, 30 kali per detik.
+    fn film(&mut self, now: f64) {
+        let (Some(film), stage) = (&mut self.film, &self.stage) else { return };
+        if now + 0.002 < film.next {
+            return;
+        }
+        film.next = (film.next + 1.0 / 30.0).max(now);
+        let mut pixels = film.used.try_recv().unwrap_or_default();
+        // Bentuk gambarnya bisa berubah kalau kameranya diganti
+        develop(|y| &stage.pixels[y * stage.width..][..stage.width], (stage.width, stage.height), film.size, false, &mut pixels);
+        let _ = film.shots.try_send(recorder::Shot { pixels, time: Instant::now() });
+    }
+}
+
+/// Kolase dari foto-foto yang sudah diambil, lengkap dengan bingkai dan stikernya.
+fn framed(shots: &[collage::Shot], (cells, frame, tone, scraps): (Collage, Border, Tone, Scraps)) -> collage::Shot {
+    let (pixels, width, height) = compose(shots, cells, frame, tone, 2160);
+    let mut stage = Stage { width, height, pixels };
+    if frame != Border::Off || scraps != Scraps::Off {
+        stage.add(&collage::trim(frame, tone, scraps, width, height), None, false);
+    }
+    (stage.pixels, width, height)
+}
+
+fn seconds(timer: Timer) -> u32 {
+    match timer {
+        Timer::Off => 0,
+        Timer::Three => 3,
+        Timer::Ten => 10,
+    }
+}
+
+/// Pilihan sesudah `now` di daftarnya, memutar kembali ke awal.
+fn after<T: Copy + PartialEq>(all: &[T], now: T, step: usize) -> T {
+    all[(all.iter().position(|v| *v == now).unwrap_or(0) + step) % all.len()]
+}
+
+/// Tulisan di bagian bawah jendela kamera selama gambarnya belum ada.
+fn notice(text: &str, scale: f32, screen: (f32, f32)) -> Canvas {
+    let (mut canvas, size) = (Canvas::default(), 20.0 * scale);
+    let sprite = Fonts::default().sprite(text, Font::Kaku, Weight::Normal, size);
+    let width = (sprite.advance + size * 2.0).min(screen.0);
+    let (left, top) = ((screen.0 - width) / 2.0, screen.1 - size * 5.0);
+    canvas.reset(left as i32, top as i32, width as usize, (size * 2.4) as usize);
+    canvas.draw_all(&[Draw {
+        place: Affine::new(screen.0 / 2.0, top + size * 1.2, 0.0, 0.0, 1.0, 1.0),
+        center: (sprite.origin.0 + sprite.advance / 2.0, sprite.origin.1 - size * MIDDLE),
+        sprite: &sprite, color: Color::hex(0xffffff), glow: None, alpha: 0.85, blur: 0.0, ghost: 0.0,
+    }]);
+    canvas
 }
 
 fn edit_frame((x, y, w, h): (f32, f32, f32, f32), scale: f32, screen: (f32, f32), color: Color) -> Canvas {

@@ -1,6 +1,7 @@
 //! Mengeluarkan video mentah (rgb24) untuk gambar bergerak di README.
 //! cargo run --release --example gallery -- elements   (720x456, 15 gambar per detik)
 //! cargo run --release --example gallery -- animations (720x360)
+//! cargo run --release --example gallery -- cartoon    (720x360)
 //! cargo run --release --example gallery -- settings en (800x860, 20 gambar per detik)
 use utakaze::{canvas::Canvas, control::{Control, Outcome, Player, View, HEIGHT, WIDTH}, lyrics::Status, music::demo, overlay::{Frame, Overlay, Song}, presets::{panel, THEMES}, settings::*};
 use std::io::Write;
@@ -30,7 +31,7 @@ impl Cell {
             }
         }
         let touches = Default::default();
-        let frame = Frame { now, delta, position, playing: true, settings: &self.settings, screen: (width as f32, height as f32), scale: 1.0, opacity: 1.0, touches: &touches, turn: None };
+        let frame = Frame { now, delta, position, playing: true, settings: &self.settings, screen: (width as f32, height as f32), scale: 1.0, opacity: 1.0, touches: &touches, turn: None, avoid: None, body: None, outline: None };
         self.overlay.draw(&frame, &mut |_, c: &Canvas| for (j, p) in c.pixels.iter().enumerate() {
             let (x, y) = (c.x + (j % c.width) as i32, c.y + (j / c.width) as i32);
             if x < 0 || y < 0 || x >= width as i32 || y >= height as i32 || *p == 0 { continue; }
@@ -207,6 +208,10 @@ fn main() {
         }
         Some("animations") => {
             let list = [Animation::Tunnel, Animation::Cube, Animation::Carousel, Animation::Splash, Animation::Refract, Animation::Domino, Animation::Neon, Animation::Alternate];
+            grid(list.iter().enumerate().map(|(i, animation)| Settings { decor: Decor::Off, animation: *animation, duration: 900.0, font_size: 23.0, ..themed(i + i / 4) }).collect(), 4, (180, 156), 9.0);
+        }
+        Some("cartoon") => {
+            let list = [Animation::Cloud, Animation::Comic, Animation::Dash, Animation::Hop, Animation::Balloon, Animation::Doodle, Animation::Pancake, Animation::Rubber];
             grid(list.iter().enumerate().map(|(i, animation)| Settings { decor: Decor::Off, animation: *animation, duration: 900.0, font_size: 23.0, ..themed(i + i / 4) }).collect(), 4, (180, 156), 9.0);
         }
         _ => settings_tour(if args.get(2).is_some_and(|l| l == "en") { Language::English } else { Language::Indonesia }),

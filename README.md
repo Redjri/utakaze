@@ -40,9 +40,13 @@ Never used an app like this? Read the **[step-by-step guide for beginners](docs/
 
 ### Animations
 
-31 animations, or a ready-made motion preset if you'd rather not adjust anything. Here are eight of them:
+38 animations, or a ready-made motion preset if you'd rather not adjust anything. Here are eight of them:
 
 ![Eight Utakaze text animations with their names](docs/images/animations-en.gif)
+
+Seven of them are straight out of a cartoon, with drawn clouds, comic bursts and puffs of dust. In the Scattered and Word by word modes they look like this:
+
+![Utakaze cartoon animations with their names](docs/images/cartoon-en.gif)
 
 - **3D depth** makes the text turn slowly in space with almost any animation
 - **Follow beat** adds zoom and shake in time with the music
@@ -68,6 +72,76 @@ Four themes change the settings window, its colors and its icon: **Relax**, **Du
 - Indonesian and English
 - One small file with nothing to install
 
+## Utakaze Camera
+
+The same lyrics, shown in your webcam picture. `Utakaze-Camera.exe` is a separate app on the [Releases](../../releases/latest) page, and its settings are kept apart from Utakaze's.
+
+![The Camera page in the Utakaze Camera settings](docs/images/camera-en.png)
+
+- **Finds people** in the picture and arranges the lyrics to fit: **around you**, **behind you** or **in front**
+- **Thirteen camera effects** that move with you, with words appearing as they are sung:
+  - **Ring:** the lyrics circle your body, in front of you and then behind you
+  - **Halo:** a small circle above your head
+  - **Spiral:** a ribbon of lyrics winds upwards around you
+  - **Burst:** each word shoots out from behind you as it is sung
+  - **Wall:** large lyrics fill the background behind you
+  - **Globe:** words turn on the surface of a 3D globe
+  - **Atom:** words travel along three tilted circles that cross each other
+  - **Tornado:** words spin upwards in a widening funnel
+  - **Hyperspace:** words arrive from far away, then fly past you
+  - **Bubble chat:** lyrics are typed in chat bubbles next to your head
+  - **Thought cloud:** lyrics appear in a cloud above you, as if you were imagining them
+  - **Word rain:** words fall, then land on your head and shoulders
+  - **Wings:** words become wings behind you that flap to the beat
+- **Photos and videos** like a normal camera, with a 3 or 10 second countdown. Videos are MP4 with the song, and your microphone if you want it
+- **Frames, stickers and collages.** Twelve frames, six sticker sets, and a photo booth that takes up to nine photos and joins them into one picture
+- **Photo and video editor.** Choose **Edit photos and videos** on the Camera page. It opens in your browser, and your files stay on your computer
+- **13 color filters**, such as Warm, Sunset, Film, Retro, Noir and Neon night, with adjustable strength
+- **Light controls** for brightness, contrast, highlights, shadows, warmth, tint, saturation and vignette
+- **Color grading** with a separate color for the shadows, midtones and highlights
+- **3D accessories** that turn with your head: 9 hats and ears, 5 pairs of glasses and 5 face decorations
+- **Blurred background** with adjustable strength, or black-and-white, while you stay sharp and in color
+- **Dims the background** while you stay bright, so the lyrics are easier to read
+- **All the modes, animations, elements and themes** from Utakaze, in time with the same music players
+- **Full screen** with a double-click or F11
+- **Virtual camera** for Discord, Zoom, Google Meet, OBS and other apps
+- **VTuber avatars** from VTube Studio and similar apps, with a green screen mode
+
+Move the mouse over the camera window to see its buttons, or use the keyboard:
+
+| Key | What it does |
+|---|---|
+| Space | Take a photo |
+| R | Start or stop recording |
+| Left and right arrows | Change the filter |
+| F11 | Full screen |
+
+Photos and videos are saved in your Pictures folder, inside `Utakaze Camera`. The buttons don't appear in them.
+
+### Use it in Discord and other apps
+
+1. On the Camera page, choose **Install the virtual camera**. Windows asks for your permission. You only do this once.
+2. Reopen Discord, go to Settings, Voice & Video, and choose the **Utakaze Camera** camera.
+3. Keep the Utakaze Camera window open during your call. You can minimise it.
+
+The text looks mirrored only in your own Discord preview. Your friends see it correctly. A camera sends no sound, so share the song separately. The virtual camera needs a 64-bit app, and the Windows Camera app doesn't list this kind of camera.
+
+### Use it with a VTuber avatar
+
+![Lyrics moving around an avatar with a green screen](docs/images/avatar.png)
+
+1. Turn on the virtual camera in your avatar app. In VTube Studio it is called VTubeStudioCam.
+2. Give your avatar app a plain green background.
+3. In Utakaze Camera, choose that camera under **Camera**, then set **Find people** to **Green screen**. The green is replaced, and lyrics can pass behind your avatar.
+
+If the camera you chose disappears, Utakaze Camera shows no picture. It never switches to your webcam by itself, so your face isn't revealed by accident.
+
+### Your camera and privacy
+
+The camera picture is only processed on your computer and never sent anywhere by Utakaze. Photos and videos are only saved when you press the button, and the camera turns off when you close the window.
+
+The camera app is still new, so it hasn't been tried with many webcams yet. If yours doesn't work, please open an [issue](../../issues) with its name.
+
 ## Shortcuts
 
 | Keys | What they do |
@@ -81,20 +155,64 @@ Four themes change the settings window, its colors and its icon: **Relax**, **Du
 
 - No account and no sign-in.
 - The title, artist, album and length of the song are sent to [LRCLIB](https://lrclib.net) to find lyrics.
-- Your computer's sound is only analysed live to find the beat. It is never recorded or sent.
-- Settings and saved lyrics stay in `%APPDATA%\Utakaze` on your computer.
+- If automatic updates are on, the app asks GitHub for the latest version every few hours. Nothing about you or your music is sent.
+- Your computer's sound is only analysed live to find the beat. It is never recorded or sent. The one exception is Utakaze Camera while you record a video: the sound is then saved in that video, on your computer. The microphone is only used if you choose it.
+- Settings and saved lyrics stay in `%APPDATA%\Utakaze` on your computer (`%APPDATA%\Utakaze Camera` for the camera app).
+- If an app stops because of an error, a short note about where it happened is saved in `crash.txt` in the same folder. It is never sent by itself.
+- Utakaze Camera processes the camera picture on your computer only. Photos and videos are saved when you press the button, and never sent. Other apps only see the picture if you install the virtual camera and choose it there.
 
-## Utakaze on phones
+## Utakaze Camera for Android
 
-We would love to bring Utakaze to phones too. These versions are still being planned, so there is nothing to download yet.
+The camera app now has a phone version, with the same filters, light, color grading, background blur and 3D accessories. It's an early version that hasn't been tried on many phones yet.
 
-| Platform | Status | What we have in mind |
-|---|---|---|
-| **Windows 10 and 11** | Available | Everything on this page |
-| **Android** | Planned | Lyrics floating above your other apps, like on Windows |
-| **iPhone and iPad** | Being explored | Lyrics inside the Utakaze app, because iOS doesn't let apps draw over one another |
+![Accessories, color grading and lyrics in Utakaze Camera for Android](docs/images/android-en.png)
 
-Thank you for your patience. We'll share news on this page as soon as there is something to try.
+- **Take photos and record videos.** They're saved in your gallery, in the `DCIM/Utakaze` folder
+- **Edit photos and videos you already have.** Tap **Edit** and pick from your gallery. Everything the camera has works there too, plus crop, rotate, trim, text, 26 stickers, frames, and collages of up to nine photos
+- **Follows Spotify and YouTube Music** on the same phone, with all the camera effects and motion presets
+- **Works upright and sideways.** Turn the phone for landscape videos, or lock the direction in the settings
+- **Swipe the picture** left or right to change the filter, or hold it to see the original
+
+### Install it
+
+1. Download `Utakaze-Camera.apk` from the [Releases](../../releases/latest) page on your phone and open it. Allow your browser to install apps if Android asks.
+2. Open the app and allow the camera.
+3. Tap **No song yet** at the top, then **Open the permission settings**, and turn on Utakaze. Android only tells apps with notification access which song is playing. Utakaze doesn't read or store your notifications.
+
+If the switch in step 3 is grey or refused, open the app info, press the three dots at the top right and choose **Allow restricted settings**. Android asks for this with apps from outside the Play Store.
+
+Good to know:
+
+- Needs Android 8 or newer, with an up-to-date Android System WebView and Chrome.
+- Android doesn't let apps record Spotify directly. Play the song through the speaker so the microphone picks it up, or add the song later in a video editor.
+- Finding people and faces happens on the phone. Only the song title, artist, album and length are sent to LRCLIB.
+
+## Utakaze Camera for iPhone
+
+The iPhone version runs in Safari, so there's nothing to download from the App Store. It has the same filters, light, color grading, background blur, 3D accessories, lyric effects and editor. It's new and hasn't been tried on many iPhones yet.
+
+1. Open **[redjri.github.io/utakaze/camera](https://redjri.github.io/utakaze/camera/)** in Safari and allow the camera. You need iOS 16.4 or newer.
+2. Press the Share button and choose **Add to Home Screen**. It then opens like any other app, even without internet.
+3. Tap **No song yet**, find your song, play it, and tap the line being sung. The lyrics follow along from there.
+
+Good to know:
+
+- iPhone doesn't tell other apps which song is playing in Spotify, so you choose the song yourself.
+- To save a photo or video, press **Save** and choose Save Image or Save Video.
+- iPhone may stop the song while the microphone is recording. For videos with sound, play the song from another device.
+- The same page also works in Chrome and other browsers.
+
+Lyrics floating above other phone apps are planned for Android. iOS doesn't let apps draw over one another.
+
+## Automatic updates
+
+| Version | How it updates |
+|---|---|
+| **Windows**, both apps | Downloads the new version by itself and uses it the next time you open the app, or right away with **Restart now** |
+| **Android** | Downloads the new version by itself, then asks you to install it |
+| **iPhone** | Updates itself when you open it |
+
+Updates come from the [Releases](../../releases) page of this repository, and every download is checked before it's installed. You can turn this off in the settings. Versions older than 0.20 can't update themselves, so install 0.20 by hand once.
 
 ## Support Utakaze
 
@@ -113,6 +231,16 @@ Donating is entirely optional. Starring this repository or telling a friend abou
 
 1. Install Rust from https://rustup.rs. Follow its advice to install the Visual Studio Build Tools (choose "Desktop development with C++").
 2. Run `cargo run --release` in this folder. The result is `target\release\utakaze.exe`.
+3. For the camera app, run `cargo run --release --bin utakaze-camera`. Without a webcam, add `--features photo` and set `UTAKAZE_PHOTO` to a PNG photo.
+4. The virtual camera is already built in `assets/virtual-camera/`. To build it yourself, run `cargo build --release` in the `virtual-camera` folder, copy the DLL from `target\release` over it, and raise the number in `FILE` in `src/win/virtual_camera.rs`.
+5. The Android app is built on Linux with `bash tools/build_android.sh`. The packages it needs are listed at the top of that file. It creates a signing key in `android/utakaze.keystore` the first time. Keep it safe and never upload it: phones only accept updates signed with the same key.
+6. The iPhone version is built with `bash tools/build_web.sh` into `docs/camera/`, and GitHub Pages shows it.
+
+To publish a new version:
+
+1. Raise `version` in `Cargo.toml` and build all the apps.
+2. Push the code. The iPhone version is updated from `docs/camera/` by itself.
+3. Create a release with the tag `v` and the version, for example `v0.21.0`, and attach these files with exactly these names: `Utakaze.exe`, `Utakaze-Camera.exe` and `Utakaze-Camera.apk`. The installed apps pick it up within a few hours.
 
 Everything outside `src/win/` is independent of Windows, so it can be tested without opening a window:
 
@@ -128,7 +256,7 @@ To add a color preset, add a line to `COLORS` in `src/presets.rs`, such as `colo
 
 | Location | What it does |
 |---|---|
-| `src/main.rs` | Entry point, only a few lines |
+| `src/main.rs`, `src/bin/utakaze-camera.rs` | Entry points of both apps, only a few lines |
 | `src/settings.rs` | All settings, their limits and how they are saved |
 | `src/language.rs` | Indonesian and English texts |
 | `src/presets.rs` | Themes, color presets and motion presets |
@@ -136,7 +264,18 @@ To add a color preset, add a line to `COLORS` in `src/presets.rs`, such as `colo
 | `src/music/` | Reads Spotify and browsers, works out the song position, detects beats |
 | `src/motion.rs` | The shape of every animation, including the 3D projection |
 | `src/text.rs`, `src/canvas.rs` | Turns text into images and combines them |
-| `src/overlay/` | Lyric modes, moving elements and the song intro |
+| `src/overlay/` | Lyric modes, camera effects, moving elements and the song intro |
+| `src/person/`, `assets/models/` | Finds people and faces in the camera picture, and empty space for the lyrics |
+| `src/studio.rs`, `src/look.rs` | Prepares each camera picture: size, people, filters and background |
+| `src/wear.rs`, `src/wear/` | 3D hats, glasses and face decorations |
+| `android/core/`, `android/web/` | The Android and iPhone app: the shared Rust code as WebAssembly, and its screens |
+| `docs/camera/` | The finished iPhone version, made by `tools/build_web.sh` |
+| `src/update.rs`, `src/win/update.rs` | Finds and installs new versions |
+| `android/app/` | The small Java part: the window, song information and saving to the gallery |
+| `virtual-camera/` | The virtual camera, a small DLL that Discord and other apps load |
+| `src/stage.rs` | Combines the camera picture with the lyrics |
+| `src/collage.rs` | Frames, stickers and photo collages |
+| `src/shutter.rs`, `src/film.rs` | Buttons in the camera window, and the math behind recording |
 | `src/art.rs`, `assets/scenes/` | The picture of each theme |
 | `src/control/` | The settings window |
 | `src/win/` | Everything that talks to Windows directly |
@@ -148,5 +287,6 @@ Code comments are in Indonesian.
 ## Credits
 
 - Lyrics come from [LRCLIB](https://lrclib.net), a community-run library.
+- People and faces are recognized with [MediaPipe](https://github.com/google-ai-edge/mediapipe) Selfie Segmentation, Face Detection and Face Mesh by Google (Apache 2.0, see `assets/models`).
 - The built-in fonts are openly licensed. Their licences are in `assets/fonts`.
 - Utakaze is not affiliated with Spotify, YouTube or LRCLIB.

@@ -611,7 +611,7 @@ dependencies = [
 
 [[package]]
 name = "utakaze"
-version = "0.12.0"
+version = "0.21.0"
 dependencies = [
  "memmap2",
  "regex-lite",
@@ -622,6 +622,7 @@ dependencies = [
  "unicode-normalization",
  "unicode-segmentation",
  "windows",
+ "windows-core",
  "winresource",
  "yaml-rust2",
 ]

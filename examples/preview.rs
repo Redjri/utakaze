@@ -34,7 +34,7 @@ fn main() {
         let (mut time, mut pixels, mut most) = (0.0, 0, 0);
         for i in 0..=steps {
             let now = i as f64 / 60.0;
-            let frame = Frame { now, delta: 1.0 / 60.0, position: start + now, playing: true, settings: &settings, screen: (1920.0, 1080.0), scale: 1.0, opacity: 1.0, touches: &touches, turn: None };
+            let frame = Frame { now, delta: 1.0 / 60.0, position: start + now, playing: true, settings: &settings, screen: (1920.0, 1080.0), scale: 1.0, opacity: 1.0, touches: &touches, turn: None, avoid: None, body: None, outline: None };
             if i % 30 == 0 {
                 overlay.hit(0.8);
             }

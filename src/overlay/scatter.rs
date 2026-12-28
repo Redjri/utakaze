@@ -1,5 +1,6 @@
 //! Mode Menyebar: potongan lirik kecil melayang di sekitar tengah layar dengan kedalaman 3D.
 use super::*;
+use crate::person::covered;
 
 const PERSPECTIVE: f32 = 900.0;
 const DRIFT: f32 = 70.0;
@@ -145,7 +146,9 @@ impl Scatter {
     /// Mencoba banyak titik, lalu memilih yang tidak bertabrakan dan tidak terlalu jauh
     /// dari potongan sebelumnya supaya lirik tetap mudah diikuti mata.
     fn find_place(&self, index: usize, width: f32, height: f32, frame: &Frame) -> (f32, f32) {
-        let area = (frame.screen.0 * frame.settings.spread / 100.0, frame.screen.1 * frame.settings.spread / 100.0);
+        // Di sekitar orang, ruang kosongnya ada di pinggir gambar
+        let spread = if frame.avoid.is_some() { frame.settings.spread.max(94.0) } else { frame.settings.spread } / 100.0;
+        let area = (frame.screen.0 * spread, frame.screen.1 * spread);
         let padding = (height * 0.6).max(14.0 * frame.scale);
         let mut best = (f32::MAX, 0.0, 0.0);
         for i in 0..CANDIDATES {
@@ -160,6 +163,10 @@ impl Scatter {
                 if overlap_x > 0.0 && overlap_y > 0.0 {
                     penalty += 1000.0 + overlap_x * overlap_y;
                 }
+            }
+            if let Some(grid) = frame.avoid {
+                let (w, h) = (width * 1.3 / frame.screen.0, height * 1.3 / frame.screen.1);
+                penalty += 6000.0 * covered(grid, x / frame.screen.0 - w / 2.0, y / frame.screen.1 - h / 2.0, w, h);
             }
             if let Some(last) = self.last {
                 penalty += ((x - last.0).hypot(y - last.1) - area.1 * 0.4).abs();

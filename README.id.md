@@ -40,9 +40,13 @@ Belum pernah memakai aplikasi seperti ini? Baca **[Panduan lengkap untuk pemula]
 
 ### Animasi
 
-Ada 31 animasi, atau pilih preset gerak yang sudah jadi kalau tidak mau mengatur satu per satu. Ini delapan di antaranya:
+Ada 38 animasi, atau pilih preset gerak yang sudah jadi kalau tidak mau mengatur satu per satu. Ini delapan di antaranya:
 
 ![Delapan animasi teks Utakaze beserta namanya](docs/images/animations-id.gif)
+
+Tujuh di antaranya bergaya kartun, lengkap dengan gambar awan, ledakan komik, dan kepulan debu. Di mode Menyebar dan Per kata, tampilannya seperti ini:
+
+![Animasi kartun Utakaze beserta namanya](docs/images/kartun-id.gif)
 
 - **Kedalaman 3D** membuat teks berputar pelan di ruang 3D, untuk hampir semua animasi
 - **Ikuti beat** menambah zoom dan getaran mengikuti musik
@@ -68,6 +72,76 @@ Empat tema mengubah jendela pengaturan, warna, dan ikonnya: **Santai**, **Bebek*
 - Bahasa Indonesia dan Inggris
 - Satu file kecil, tanpa instalasi
 
+## Utakaze Camera
+
+Lirik yang sama, tetapi tampil di gambar webcam Anda. `Utakaze-Camera.exe` adalah aplikasi terpisah di halaman [Releases](../../releases/latest), dan pengaturannya tidak tercampur dengan Utakaze.
+
+![Halaman Kamera di pengaturan Utakaze Camera](docs/images/kamera-id.png)
+
+- **Mengenali orang** di gambar, lalu menata liriknya: **di sekitar**, **di belakang**, atau **di depan** Anda
+- **Tiga belas efek kamera** yang bergerak mengikuti Anda, dengan kata yang muncul saat dinyanyikan:
+  - **Cincin:** lirik mengelilingi badan, lewat di depan lalu di belakang Anda
+  - **Halo:** lingkaran kecil di atas kepala
+  - **Spiral:** pita lirik melilit dari bawah ke atas
+  - **Pancaran:** setiap kata melesat dari balik badan saat dinyanyikan
+  - **Dinding:** lirik besar memenuhi latar di belakang Anda
+  - **Bola:** kata-kata berputar di permukaan bola 3D
+  - **Atom:** kata berjalan di tiga lingkaran miring yang saling menyilang
+  - **Tornado:** kata berputar naik dan makin melebar
+  - **Hiperruang:** kata datang dari kejauhan, lalu melesat melewati Anda
+  - **Bubble chat:** lirik diketik di gelembung obrolan di samping kepala
+  - **Awan pikiran:** lirik muncul di awan di dekat kepala, seperti sedang dibayangkan
+  - **Hujan kata:** kata jatuh, lalu mendarat di kepala dan bahu
+  - **Sayap:** kata menjadi sayap di belakang Anda yang mengepak mengikuti beat
+- **Foto dan video** seperti kamera biasa, dengan hitung mundur 3 atau 10 detik. Videonya MP4 lengkap dengan lagunya, dan suara mikrofon kalau Anda mau
+- **Bingkai, stiker, dan kolase.** Dua belas bingkai, enam susunan stiker, dan photobooth yang mengambil sampai sembilan foto lalu menyatukannya
+- **Editor foto dan video.** Pilih **Edit foto dan video** di halaman Kamera. Editornya terbuka di browser, dan berkas Anda tetap di komputer
+- **13 filter warna**, misalnya Hangat, Senja, Film, Retro, Noir, dan Malam neon, dengan kekuatan yang bisa diatur
+- **Pengaturan cahaya**: terang, kontras, sorotan, bayangan, suhu warna, hijau ke ungu, kepekatan, dan pinggir gelap
+- **Color grading** dengan warna sendiri untuk bagian gelap, tengah, dan terang
+- **Aksesori 3D** yang ikut menoleh bersama kepala: 9 topi dan telinga, 5 kacamata, dan 5 hiasan wajah
+- **Latar kabur** yang kekuatannya bisa diatur, atau hitam putih, sementara Anda tetap tajam dan berwarna
+- **Menggelapkan latar** sementara Anda tetap terang, supaya lirik lebih mudah dibaca
+- **Semua mode, animasi, elemen, dan tema** dari Utakaze, dan sinkron dengan pemutar musik yang sama
+- **Layar penuh** dengan klik dua kali atau F11
+- **Kamera virtual** untuk Discord, Zoom, Google Meet, OBS, dan aplikasi lain
+- **Avatar VTuber** dari VTube Studio dan aplikasi sejenis, dengan mode layar hijau
+
+Gerakkan mouse di jendela kamera untuk menampilkan tombolnya, atau pakai keyboard:
+
+| Tombol | Fungsi |
+|---|---|
+| Spasi | Mengambil foto |
+| R | Mulai atau berhenti merekam |
+| Panah kiri dan kanan | Mengganti filter |
+| F11 | Layar penuh |
+
+Foto dan video disimpan di folder Gambar, di dalam `Utakaze Camera`. Tombol-tombolnya tidak ikut masuk.
+
+### Memakainya di Discord dan aplikasi lain
+
+1. Di halaman Kamera, pilih **Pasang kamera virtual**. Windows akan meminta izin Anda. Ini cukup sekali.
+2. Buka lagi Discord, masuk ke Pengaturan, Suara & Video, lalu pilih kamera **Utakaze Camera**.
+3. Biarkan jendela Utakaze Camera terbuka selama panggilan. Jendelanya boleh dikecilkan ke taskbar.
+
+Tulisannya terbalik hanya di pratinjau Discord Anda sendiri. Teman Anda melihatnya dengan benar. Kamera tidak mengirim suara, jadi bagikan lagunya secara terpisah. Kamera virtualnya hanya untuk aplikasi 64-bit, dan aplikasi Kamera bawaan Windows tidak menampilkan kamera jenis ini.
+
+### Memakainya dengan avatar VTuber
+
+![Lirik bergerak di sekitar avatar dengan layar hijau](docs/images/avatar.png)
+
+1. Nyalakan kamera virtual di aplikasi avatar Anda. Di VTube Studio namanya VTubeStudioCam.
+2. Beri latar hijau polos di aplikasi avatarnya.
+3. Di Utakaze Camera, pilih kamera itu di bagian **Kamera**, lalu atur **Kenali orang** ke **Layar hijau**. Warna hijaunya diganti, dan lirik bisa lewat di belakang avatar.
+
+Kalau kamera pilihan Anda hilang, Utakaze Camera tidak menampilkan gambar apa pun. Aplikasi ini tidak pernah pindah sendiri ke webcam, jadi wajah Anda tidak terlihat tanpa sengaja.
+
+### Kamera dan privasi Anda
+
+Gambar kamera hanya diolah di komputer Anda dan tidak dikirim ke mana pun oleh Utakaze. Foto dan video baru disimpan kalau Anda menekan tombolnya, dan kameranya mati saat jendelanya ditutup.
+
+Aplikasi kameranya masih baru, jadi belum dicoba di banyak webcam. Kalau webcam Anda tidak berfungsi, silakan buat [issue](../../issues) dan sebutkan namanya.
+
 ## Tombol cepat
 
 | Tombol | Fungsi |
@@ -81,20 +155,64 @@ Empat tema mengubah jendela pengaturan, warna, dan ikonnya: **Santai**, **Bebek*
 
 - Tidak perlu akun dan tidak perlu login.
 - Judul, artis, album, dan panjang lagu dikirim ke [LRCLIB](https://lrclib.net) untuk mencari lirik.
-- Suara komputer hanya dianalisis saat itu juga untuk mencari beat. Tidak direkam dan tidak dikirim.
-- Pengaturan dan lirik yang tersimpan ada di `%APPDATA%\Utakaze` di komputer Anda.
+- Suara komputer hanya dianalisis saat itu juga untuk mencari beat. Tidak direkam dan tidak dikirim. Pengecualiannya hanya saat Anda merekam video di Utakaze Camera: suaranya disimpan di video itu, di komputer Anda. Mikrofon hanya dipakai kalau Anda memilihnya.
+- Kalau pembaruan otomatis menyala, aplikasinya bertanya ke GitHub tentang versi terbaru setiap beberapa jam. Tidak ada data tentang Anda atau musik Anda yang dikirim.
+- Pengaturan dan lirik yang tersimpan ada di `%APPDATA%\Utakaze` di komputer Anda (`%APPDATA%\Utakaze Camera` untuk aplikasi kameranya).
+- Kalau aplikasinya berhenti karena kesalahan, catatan singkat letak kesalahannya disimpan di `crash.txt` di folder yang sama. Tidak pernah dikirim sendiri.
+- Utakaze Camera hanya mengolah gambar kamera di komputer Anda. Foto dan video disimpan saat Anda menekan tombolnya, dan tidak pernah dikirim. Aplikasi lain hanya melihat gambarnya kalau Anda memasang kamera virtual dan memilihnya di sana.
 
-## Utakaze di HP
+## Utakaze Camera untuk Android
 
-Kami ingin sekali menghadirkan Utakaze di HP juga. Versi ini masih dalam tahap perencanaan, jadi belum ada yang bisa diunduh.
+Aplikasi kameranya sekarang ada versi HP, dengan filter, cahaya, color grading, latar kabur, dan aksesori 3D yang sama. Ini versi awal yang belum dicoba di banyak HP.
 
-| Perangkat | Status | Rencananya |
-|---|---|---|
-| **Windows 10 dan 11** | Tersedia | Semua yang ada di halaman ini |
-| **Android** | Direncanakan | Lirik melayang di atas aplikasi lain, seperti di Windows |
-| **iPhone dan iPad** | Sedang dijajaki | Lirik di dalam aplikasi Utakaze, karena iOS tidak mengizinkan aplikasi tampil di atas aplikasi lain |
+![Aksesori, color grading, dan lirik di Utakaze Camera untuk Android](docs/images/android-id.png)
 
-Terima kasih sudah bersabar menunggu. Kabar terbarunya akan kami bagikan di halaman ini begitu ada yang bisa dicoba.
+- **Mengambil foto dan merekam video.** Hasilnya tersimpan di Galeri, di folder `DCIM/Utakaze`
+- **Mengedit foto dan video yang sudah ada.** Ketuk **Edit**, lalu pilih dari Galeri. Semua yang ada di kamera bisa dipakai, ditambah potong, putar, potong durasi, teks, 26 stiker, bingkai, dan kolase sampai sembilan foto
+- **Mengikuti Spotify dan YouTube Music** di HP yang sama, dengan semua efek kamera dan preset gerak
+- **Bisa tegak dan mendatar.** Putar HP untuk video landscape, atau kunci arahnya di pengaturan
+- **Geser gambarnya** ke kiri atau kanan untuk mengganti filter, atau tahan untuk melihat aslinya
+
+### Cara memasang
+
+1. Unduh `Utakaze-Camera.apk` dari halaman [Releases](../../releases/latest) di HP Anda, lalu buka. Izinkan browser memasang aplikasi kalau Android bertanya.
+2. Buka aplikasinya dan izinkan kamera.
+3. Ketuk **Belum ada lagu** di atas, lalu **Buka pengaturan izin**, dan nyalakan Utakaze. Android hanya memberi tahu lagu yang sedang diputar kepada aplikasi dengan izin akses notifikasi. Utakaze tidak membaca atau menyimpan notifikasi Anda.
+
+Kalau pilihan di langkah 3 abu-abu atau ditolak, buka info aplikasi, tekan titik tiga di kanan atas, lalu pilih **Izinkan setelan terbatas**. Android meminta ini untuk aplikasi dari luar Play Store.
+
+Yang perlu diketahui:
+
+- Perlu Android 8 atau lebih baru, dengan Android System WebView dan Chrome yang sudah diperbarui.
+- Android tidak mengizinkan aplikasi merekam suara Spotify langsung. Putar lagunya lewat pengeras suara supaya terdengar mikrofon, atau tambahkan lagunya nanti di aplikasi edit video.
+- Orang dan wajah dikenali di HP Anda. Yang dikirim ke LRCLIB hanya judul, artis, album, dan panjang lagunya.
+
+## Utakaze Camera untuk iPhone
+
+Versi iPhone berjalan di Safari, jadi tidak perlu mengunduh apa pun dari App Store. Filter, cahaya, color grading, latar kabur, aksesori 3D, efek lirik, dan editornya sama. Versi ini masih baru dan belum dicoba di banyak iPhone.
+
+1. Buka **[redjri.github.io/utakaze/camera](https://redjri.github.io/utakaze/camera/)** di Safari dan izinkan kamera. Perlu iOS 16.4 atau lebih baru.
+2. Tekan tombol Bagikan, lalu pilih **Tambah ke Layar Utama**. Sesudah itu Utakaze terbuka seperti aplikasi biasa, bahkan tanpa internet.
+3. Ketuk **Belum ada lagu**, cari lagunya, putar, lalu ketuk baris yang sedang dinyanyikan. Liriknya mengikuti dari situ.
+
+Yang perlu diketahui:
+
+- iPhone tidak memberi tahu aplikasi lain lagu apa yang sedang diputar di Spotify, jadi lagunya dipilih sendiri.
+- Untuk menyimpan foto atau video, tekan **Simpan**, lalu pilih Simpan Gambar atau Simpan Video.
+- iPhone bisa menghentikan lagu saat mikrofon merekam. Untuk video bersuara, putar lagunya dari perangkat lain.
+- Halaman yang sama juga berjalan di Chrome dan browser lain.
+
+Lirik yang melayang di atas aplikasi HP lain masih direncanakan untuk Android. iOS tidak mengizinkan aplikasi tampil di atas aplikasi lain.
+
+## Pembaruan otomatis
+
+| Versi | Cara memperbarui |
+|---|---|
+| **Windows**, kedua aplikasi | Mengunduh versi baru sendiri dan memakainya saat dibuka lagi, atau langsung dengan **Mulai ulang sekarang** |
+| **Android** | Mengunduh versi baru sendiri, lalu meminta Anda memasangnya |
+| **iPhone** | Diperbarui sendiri saat dibuka |
+
+Versi baru diambil dari halaman [Releases](../../releases) repositori ini, dan setiap unduhan diperiksa sebelum dipasang. Fitur ini bisa dimatikan di pengaturan. Versi sebelum 0.20 belum bisa memperbarui diri, jadi pasang 0.20 sendiri sekali saja.
 
 ## Dukung Utakaze
 
@@ -113,6 +231,16 @@ Donasi sepenuhnya sukarela. Memberi bintang di repositori ini atau mengenalkan U
 
 1. Pasang Rust dari https://rustup.rs. Ikuti sarannya untuk memasang Visual Studio Build Tools (pilih "Desktop development with C++").
 2. Jalankan `cargo run --release` di folder ini. Hasilnya ada di `target\release\utakaze.exe`.
+3. Untuk aplikasi kameranya, jalankan `cargo run --release --bin utakaze-camera`. Tanpa webcam, tambahkan `--features photo` dan isi `UTAKAZE_PHOTO` dengan foto PNG.
+4. Kamera virtualnya sudah jadi di `assets/virtual-camera/`. Untuk membuatnya sendiri, jalankan `cargo build --release` di folder `virtual-camera`, salin DLL dari `target\release` ke sana, lalu naikkan nomor di `FILE` di `src/win/virtual_camera.rs`.
+5. Aplikasi Android disusun di Linux dengan `bash tools/build_android.sh`. Paket yang diperlukan tertulis di bagian atas berkas itu. Saat pertama kali, dibuat kunci di `android/utakaze.keystore`. Simpan baik-baik dan jangan pernah diunggah: HP hanya menerima pembaruan dengan kunci yang sama.
+6. Versi iPhone disusun dengan `bash tools/build_web.sh` ke `docs/camera/`, lalu ditampilkan oleh GitHub Pages.
+
+Cara menerbitkan versi baru:
+
+1. Naikkan `version` di `Cargo.toml`, lalu susun semua aplikasinya.
+2. Push kodenya. Versi iPhone langsung diperbarui dari `docs/camera/`.
+3. Buat release dengan tag `v` dan nomor versinya, misalnya `v0.21.0`, lalu lampirkan berkas dengan nama persis ini: `Utakaze.exe`, `Utakaze-Camera.exe`, dan `Utakaze-Camera.apk`. Aplikasi yang sudah terpasang akan menemukannya dalam beberapa jam.
 
 Semua kode di luar `src/win/` tidak bergantung pada Windows, jadi bisa diuji tanpa membuka jendela:
 
@@ -128,7 +256,7 @@ Untuk menambah preset warna, tambahkan satu baris di `COLORS` pada `src/presets.
 
 | Lokasi | Tugas |
 |---|---|
-| `src/main.rs` | Titik awal, hanya beberapa baris |
+| `src/main.rs`, `src/bin/utakaze-camera.rs` | Titik awal kedua aplikasi, hanya beberapa baris |
 | `src/settings.rs` | Daftar pengaturan, batas nilainya, dan penyimpanannya |
 | `src/language.rs` | Terjemahan Indonesia dan Inggris |
 | `src/presets.rs` | Tema, preset warna, dan preset animasi |
@@ -136,7 +264,18 @@ Untuk menambah preset warna, tambahkan satu baris di `COLORS` pada `src/presets.
 | `src/music/` | Membaca Spotify dan browser, menghitung posisi lagu, mendeteksi beat |
 | `src/motion.rs` | Bentuk gerakan setiap gaya animasi |
 | `src/text.rs`, `src/canvas.rs` | Mengubah teks menjadi gambar dan menggabungkannya |
-| `src/overlay/` | Mode Menyebar, mode Per kata, mode baris, tetesan gaya Splash, elemen bergerak (termasuk tetesan air), dan intro lagu |
+| `src/overlay/` | Mode Menyebar, mode Per kata, mode baris, tetesan gaya Splash, efek kamera, elemen bergerak (termasuk tetesan air), dan intro lagu |
+| `src/person/`, `assets/models/` | Mengenali orang dan wajah di gambar kamera, dan mencari tempat kosong untuk lirik |
+| `src/studio.rs`, `src/look.rs` | Mengolah setiap gambar kamera: ukuran, orang, filter, dan latar |
+| `src/wear.rs`, `src/wear/` | Topi, kacamata, dan hiasan wajah 3D |
+| `android/core/`, `android/web/` | Aplikasi Android dan iPhone: kode Rust yang sama dalam bentuk WebAssembly, dan tampilannya |
+| `docs/camera/` | Versi iPhone yang sudah jadi, buatan `tools/build_web.sh` |
+| `src/update.rs`, `src/win/update.rs` | Mencari dan memasang versi baru |
+| `android/app/` | Bagian Java yang kecil: jendela, info lagu, dan menyimpan ke Galeri |
+| `virtual-camera/` | Kamera virtual, DLL kecil yang dimuat Discord dan aplikasi lain |
+| `src/stage.rs` | Memadukan gambar kamera dengan lirik |
+| `src/collage.rs` | Bingkai, stiker, dan kolase foto |
+| `src/shutter.rs`, `src/film.rs` | Tombol di jendela kamera, dan hitungan untuk merekam |
 | `src/art.rs`, `assets/scenes/` | Gambar setiap tema |
 | `src/control/` | Tampilan jendela kontrol |
 | `src/win/` | Semua yang berhubungan langsung dengan Windows |
@@ -147,6 +286,7 @@ Dua perintah terakhir menggambar contoh tampilan ke folder `preview`.
 
 ## Sumber dan lisensi pihak lain
 
+- Orang dan wajah dikenali dengan [MediaPipe](https://github.com/google-ai-edge/mediapipe) Selfie Segmentation, Face Detection, dan Face Mesh dari Google (Apache 2.0, lihat `assets/models`).
 - Lirik berasal dari [LRCLIB](https://lrclib.net), yang diisi oleh komunitasnya.
 - Font bawaan memakai lisensi terbuka. Teks lisensinya ada di `assets/fonts`.
 - Utakaze tidak berafiliasi dengan Spotify, YouTube, atau LRCLIB.

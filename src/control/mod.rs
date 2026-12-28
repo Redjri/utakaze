@@ -10,6 +10,7 @@ use crate::{
     presets::{ANIMATIONS, COLORS, THEMES},
     settings::*,
     text::Fonts,
+    update::Update,
 };
 use paint::{palette, Painter, Rect};
 pub use resvg::tiny_skia::Pixmap;
@@ -21,6 +22,8 @@ const PAD: f32 = 30.0;
 /// Tinggi bagian judul halaman, yang tidak ikut tergulir.
 const HEADER: f32 = 66.0;
 const PAGES: [&str; 5] = ["Tampilan", "Teks", "Gerak", "Lagu", "Panduan"];
+/// Utakaze Camera punya satu halaman tambahan di depan.
+const CAMERA_PAGES: [&str; 6] = ["Kamera", "Tampilan", "Teks", "Gerak", "Lagu", "Panduan"];
 /// Langkah tutorial yang dihitung di garis kemajuan. Yang terakhir menawarkan pintasan desktop.
 const STEPS: usize = 6;
 /// Catatan untuk yang belum mau membuat pintasan.
@@ -43,6 +46,47 @@ pub struct View {
     pub visible: bool,
     pub editing: bool,
     pub beat_error: bool,
+    pub camera: CameraState,
+    /// Alamat dan nama setiap kamera yang terpasang.
+    pub cameras: Vec<(String, String)>,
+    pub recording: bool,
+    pub sharing: Sharing,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CameraState {
+    #[default]
+    Opening,
+    Live,
+    Missing,
+    /// Izin kamera dimatikan di Windows.
+    Denied,
+    Busy,
+    /// Kamera yang dipilih sedang tidak ada.
+    Lost,
+}
+
+/// Kamera virtual untuk Discord dan aplikasi lain.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sharing {
+    #[default]
+    Missing,
+    Ready,
+    /// Sedang dilihat aplikasi lain.
+    Used,
+}
+
+impl CameraState {
+    pub fn message(self) -> &'static str {
+        match self {
+            CameraState::Opening => "Membuka kamera...",
+            CameraState::Live => "Kamera menyala.",
+            CameraState::Missing => "Kamera tidak ditemukan. Pasang webcam, lalu tunggu sebentar.",
+            CameraState::Denied => "Izin kamera mati. Nyalakan di Pengaturan Windows, bagian Privasi, Kamera.",
+            CameraState::Lost => "Kamera pilihan Anda tidak ada. Sambungkan lagi, atau pilih kamera lain di pengaturan.",
+            CameraState::Busy => "Kamera tidak bisa dibuka. Tutup aplikasi lain yang memakainya.",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,7 +101,7 @@ pub enum Player {
 
 impl Default for View {
     fn default() -> Self {
-        View { title: String::new(), artist: String::new(), status: Status::Idle, word_sync: false, player: Player::None, position: 0.0, duration: 0.0, playing: false, visible: true, editing: false, beat_error: false }
+        View { title: String::new(), artist: String::new(), status: Status::Idle, word_sync: false, player: Player::None, position: 0.0, duration: 0.0, playing: false, visible: true, editing: false, beat_error: false, camera: CameraState::Opening, cameras: Vec::new(), recording: false, sharing: Sharing::Missing }
     }
 }
 
@@ -72,6 +116,17 @@ pub enum Command {
     AddFont,
     OpenFontFolder,
     AddShortcut,
+    Photo,
+    Record,
+    OpenAlbum,
+    ShareCamera,
+    UnshareCamera,
+    CheckUpdate,
+    /// Membuka versi baru yang sudah terpasang.
+    Restart,
+    OpenReleases,
+    /// Editor foto di browser, sama dengan yang di HP.
+    OpenEditor,
     Quit,
 }
 
@@ -106,6 +161,8 @@ pub enum Outcome {
 }
 
 pub struct Control {
+    /// Jendela pengaturan milik Utakaze Camera.
+    pub camera: bool,
     fonts: Fonts,
     scene: Option<Scene>,
     /// Gambar kecil setiap tema, dan ukurannya.
@@ -122,6 +179,7 @@ pub struct Control {
     dragging: Option<usize>,
     /// Nama file font milik pengguna.
     pub own_fonts: Vec<String>,
+    pub update: Update,
     /// Daftar pilihan yang sedang terbuka. Hanya satu, supaya halamannya tetap pendek.
     open: Option<&'static str>,
     opening: Option<opening::Opening>,
@@ -147,9 +205,9 @@ fn approach(value: &mut f32, target: f32, delta: f32, close: f32) -> bool {
 impl Control {
     pub fn new(width: u32, height: u32, scale: f32) -> Control {
         Control {
-            fonts: Fonts::default(), scene: None, thumbnails: (0, Vec::new()), page: 0, step: 0,
+            camera: false, fonts: Fonts::default(), scene: None, thumbnails: (0, Vec::new()), page: 0, step: 0,
             image: Pixmap::new(width.max(1), height.max(1)).unwrap(),
-            scale, scroll: 0.0, scroll_to: 0.0, content: 0.0, hits: Vec::new(), hovered: None, dragging: None, own_fonts: Vec::new(), open: None,
+            scale, scroll: 0.0, scroll_to: 0.0, content: 0.0, hits: Vec::new(), hovered: None, dragging: None, own_fonts: Vec::new(), update: Update::default(), open: None,
             opening: None, slide: 0.0, line: None, line_to: [0.0; 2], progress: 0.0,
         }
     }
@@ -172,7 +230,7 @@ impl Control {
         language::set(settings.language);
         self.hits.clear();
         if let Some(opening) = &mut self.opening {
-            return opening.draw(&mut self.image, &mut self.fonts, self.scale, settings.theme);
+            return opening.draw(&mut self.image, &mut self.fonts, self.scale, settings.theme, self.camera);
         }
         self.draw_panel(settings, view);
         self.draw_player(view, settings);
@@ -229,7 +287,7 @@ impl Control {
             commands.push((if view.playing { "Jeda" } else { "Putar" }, Command::TogglePlay));
         }
         commands.push((if view.visible { "Sembunyikan" } else { "Tampilkan" }, Command::ToggleVisible));
-        if settings.mode != Mode::Scatter {
+        if settings.mode != Mode::Scatter && !self.camera {
             commands.push((if view.editing { "Selesai" } else { "Geser" }, Command::ToggleEditing));
         }
         commands.push(("Keluar", Command::Quit));
@@ -243,9 +301,22 @@ impl Control {
             at += width + 22.0;
         }
         y += 34.0;
-        for line in ["Lirik tetap jalan walau jendela ini ditutup.", "Ctrl+Alt+L sembunyikan, Ctrl+Alt+M geser."] {
-            p.label(line, x, y, 12.0, colors.soft);
-            y += 17.0;
+        let lines = if self.camera {
+            ["Lirik tampil di jendela kamera.", "Klik kanan di sana untuk membuka jendela ini."]
+        } else {
+            ["Lirik tetap jalan walau jendela ini ditutup.", "Ctrl+Alt+L sembunyikan, Ctrl+Alt+M geser."]
+        };
+        if let Update::Ready(version) = &self.update {
+            p.label(&format!("{} {version}.", t("Sudah terpasang: versi")), x, y, 12.0, colors.soft);
+            let area = Rect::new(x, y + 13.0, p.width("Mulai ulang sekarang", 13.0), 24.0);
+            let color = if hovered == Some(first + hits.len()) { colors.ink } else { colors.accent };
+            p.label("Mulai ulang sekarang", x, y + 17.0, 13.0, color);
+            hits.push((area, Action::Command(Command::Restart)));
+        } else {
+            for line in lines {
+                p.label(line, x, y, 12.0, colors.soft);
+                y += 17.0;
+            }
         }
         self.hits.extend(hits.into_iter().map(|(area, action)| Hit { area, in_panel: false, action }));
     }
@@ -256,7 +327,7 @@ impl Control {
         let colors = palette(settings.theme);
         let thumbnail = ((PANEL - PAD * 2.0 - 36.0) / 4.0, 62.0);
         let pixels = ((thumbnail.0 * self.scale) as u32, (thumbnail.1 * self.scale) as u32);
-        if settings.guided && self.page == 0 && self.thumbnails.0 != pixels.0 {
+        if settings.guided && self.content_page() == Some(0) && self.thumbnails.0 != pixels.0 {
             self.thumbnails = (pixels.0, THEMES.iter().map(|t| Scene::new(t.theme, pixels.0, pixels.0 * 6 / 5).at(0.45).clone()).map(|image| middle(&image, pixels.1)).collect());
         }
         let limit = (self.content - height).max(0.0);
@@ -269,21 +340,26 @@ impl Control {
         panel.p.fill(Rect::new(left, 0.0, PANEL, height), 0.0, colors.panel, 1.0);
 
         // Judul halaman didaftarkan lebih dulu supaya menang atas isi yang tergulir di bawahnya
+        // Enam judul hanya muat kalau sedikit lebih kecil
+        let (pages, size, gap): (&[&str], f32, f32) = if self.camera { (&CAMERA_PAGES, 16.0, 19.0) } else { (&PAGES, 18.0, 24.0) };
+        let page = if self.camera { self.page.checked_sub(1) } else { Some(self.page) };
         let mut x = panel.x;
         let mut tabs = Vec::new();
-        for (i, name) in PAGES.iter().enumerate().filter(|_| settings.guided) {
-            let width = panel.p.fonts_width(t(name), Font::Mincho, Weight::Medium, 18.0);
+        for (i, name) in pages.iter().enumerate().filter(|_| settings.guided) {
+            let width = panel.p.fonts_width(t(name), Font::Mincho, Weight::Medium, size);
             tabs.push((x, width));
             panel.hits.push((Rect::new(x - 10.0, 12.0, width + 20.0, HEADER - 16.0), Action::Page(i)));
-            x += width + 24.0;
+            x += width + gap;
         }
 
         panel.x += self.slide;
-        match self.page {
-            _ if !settings.guided => panel.tutorial(self.step, settings, view),
-            0 => {
+        match page {
+            _ if !settings.guided => panel.tutorial(self.step, settings, view, self.camera),
+            None => panel.camera(settings, view),
+            Some(0) => {
                 panel.themes(settings, &self.thumbnails.1, thumbnail);
-                panel.options("Mode lirik", Mode::ALL, settings.mode, Mode::label, |s, v| s.mode = v);
+                // Memilih mode berarti efek kameranya dimatikan
+                panel.options("Mode lirik", Mode::ALL, settings.mode, Mode::label, |s, v| (s.mode, s.effect) = (v, Effect::Off));
                 panel.rule();
                 panel.palettes(settings);
                 panel.hint("Berlaku untuk semua mode, intro, dan elemen.");
@@ -304,7 +380,7 @@ impl Control {
                     panel.slider("Ukuran elemen", settings.decor_size, (50.0, 250.0, 5.0), "%", |s, v| s.decor_size = v);
                 }
             }
-            1 => {
+            Some(1) => {
                 panel.fonts(settings, &self.own_fonts);
                 panel.options("Ketebalan", Weight::ALL, settings.weight, Weight::label, |s, v| s.weight = v);
                 panel.slider("Ukuran", settings.font_size, (15.0, 96.0, 1.0), " px", |s, v| s.font_size = v);
@@ -327,9 +403,11 @@ impl Control {
                         panel.switch("Lirik berikutnya", settings.show_next, |s| s.show_next = !s.show_next);
                     }
                 }
-                panel.switch("Selalu di atas", settings.always_on_top, |s| s.always_on_top = !s.always_on_top);
+                if !self.camera {
+                    panel.switch("Selalu di atas", settings.always_on_top, |s| s.always_on_top = !s.always_on_top);
+                }
             }
-            2 => {
+            Some(2) => {
                 panel.motions(settings);
                 panel.rule();
                 panel.folded("Animasi", Animation::ALL, settings.animation, Animation::label, |s, v| s.animation = v);
@@ -344,7 +422,7 @@ impl Control {
                 panel.slider("Shake", settings.shake, (0.0, 100.0, 1.0), "%", |s, v| s.shake = v);
                 panel.hint(if view.beat_error { "Suara komputer tidak bisa dibaca." } else { "Dibaca dari suara komputer, tidak direkam." });
             }
-            3 => {
+            Some(3) => {
                 panel.options("Sumber", Source::ALL, settings.source, Source::label, |s, v| s.source = v);
                 panel.hint(match settings.source {
                     Source::Auto => "Spotify lebih dulu, lalu browser atau pemutar lain.",
@@ -360,14 +438,15 @@ impl Control {
                 if settings.mode != Mode::Compact {
                     panel.switch("Intro judul lagu", settings.intro, |s| s.intro = !s.intro);
                 }
-                panel.link("Kembalikan semua pengaturan ke awal", Settings::reset);
+                panel.link("Kembalikan semua pengaturan ke awal", if self.camera { Settings::reset_camera } else { Settings::reset });
             }
             _ => {
                 panel.options("Bahasa", Language::ALL, settings.language, Language::label, |s, v| s.language = v);
                 panel.link_to("Buat pintasan di desktop", Command::AddShortcut);
                 panel.link("Ulangi tutorial awal", |s| s.guided = false);
+                panel.updates(&self.update, settings.updates);
                 panel.rule();
-                for (title, text) in HELP {
+                for (title, text) in if self.camera { CAMERA_HELP } else { HELP } {
                     panel.topic(title, text);
                 }
             }
@@ -378,7 +457,7 @@ impl Control {
         }
         for (i, (x, width)) in tabs.into_iter().enumerate() {
             let color = if i == self.page { colors.ink } else if panel.hovered == Some(i) { colors.accent } else { colors.soft };
-            panel.p.text(t(PAGES[i]), x, 24.0, 18.0, Font::Mincho, Weight::Medium, color);
+            panel.p.text(t(pages[i]), x, 24.0 + (18.0 - size) * 0.6, size, Font::Mincho, Weight::Medium, color);
             if i == self.page {
                 self.line_to = [x, width];
             }
@@ -400,6 +479,11 @@ impl Control {
         }
         self.content = content;
         self.hits = hits.into_iter().map(|(area, action)| Hit { area, in_panel: true, action }).collect();
+    }
+
+    /// Halaman yang sama di kedua aplikasi. None = halaman Kamera.
+    fn content_page(&self) -> Option<usize> {
+        if self.camera { self.page.checked_sub(1) } else { Some(self.page) }
     }
 
     fn find(&self, x: f32, y: f32) -> Option<usize> {
@@ -605,6 +689,28 @@ const HELP: &[(&str, &str)] = &[
     ("Mematikan Utakaze", "Tekan Keluar di kiri bawah. Tombol X hanya menutup jendela ini, dan liriknya tetap jalan."),
 ];
 
+const CAMERA_PRIVACY: &str = "Gambar kamera hanya diolah di komputer ini dan tidak dikirim ke mana pun. Foto dan video baru disimpan kalau Anda menekan tombolnya. Aplikasi lain hanya melihatnya kalau Anda memilih kamera virtualnya di sana.";
+const CAMERA_KEYS: &str = "Spasi mengambil foto. R mulai dan berhenti merekam. Panah kiri dan kanan mengganti filter. F11 atau klik dua kali untuk layar penuh. Klik kanan membuka pengaturan.";
+
+/// Tanya jawab di Utakaze Camera.
+const CAMERA_HELP: &[(&str, &str)] = &[
+    ("Cara mulai", "1. Buka Spotify atau YouTube Music. 2. Putar satu lagu. 3. Tunggu beberapa detik. Liriknya muncul di jendela kamera, di sekitar Anda."),
+    ("Foto dan video", "Gerakkan mouse di jendela kamera, lalu tekan tombol putih untuk foto atau tombol merah untuk video. Hasilnya ada di folder Gambar, di dalam folder Utakaze Camera."),
+    ("Tombol di jendela kamera", CAMERA_KEYS),
+    ("Memakainya di Discord", "Pasang kamera virtual di halaman Kamera, lalu buka lagi Discord. Di Pengaturan Discord, bagian Suara & Video, pilih kamera Utakaze Camera. Cara yang sama berlaku di Zoom, Google Meet, dan OBS."),
+    ("Tulisannya terbalik di Discord", "Itu hanya di pratinjau Anda sendiri, karena Discord mencerminkannya. Teman Anda melihat tulisannya dengan benar."),
+    ("Teman tidak mendengar lagunya", "Kamera hanya mengirim gambar. Bagikan suaranya terpisah, misalnya lewat berbagi layar di Discord."),
+    ("Memakai avatar VTuber", "Nyalakan kamera virtual di aplikasi avatar Anda, misalnya VTube Studio, lalu pilih kameranya di halaman Kamera. Beri latar hijau di aplikasi avatarnya, lalu pilih Layar hijau di Kenali orang, supaya liriknya bisa lewat di belakang avatar."),
+    ("Topi atau kacamata tidak pas", "Hadapkan wajah ke kamera dan tambah cahaya dari depan. Kalau wajahnya sangat miring atau tertutup, aksesorinya bisa hilang sebentar."),
+    ("Kamera tidak muncul", "Tutup aplikasi lain yang memakai kamera, misalnya Zoom atau Discord. Lalu buka Pengaturan Windows, bagian Privasi, Kamera, dan izinkan aplikasi desktop."),
+    ("Orangnya kurang dikenali", "Tambah cahaya dari depan, dan jangan membelakangi jendela yang terang. Benda yang dipegang kadang ikut dianggap orang."),
+    ("Lirik tidak muncul", "Baca tulisan di bawah judul lagu, di kiri bawah. Kalau tertulis tidak ditemukan, lirik lagu itu memang belum ada di LRCLIB, gudang lirik gratis yang dipakai Utakaze. Coba lagu lain. Di YouTube Music, pilih versi lagu, bukan video."),
+    ("Lirik terlambat atau terlalu cepat", "Terlambat: tekan Ctrl+Alt+titik. Terlalu cepat: tekan Ctrl+Alt+koma. Tekan beberapa kali sampai pas."),
+    ("Terasa berat atau lag", "Di halaman Tampilan, pilih kelancaran Hemat. Kalau masih berat, ubah Elemen menjadi Mati."),
+    ("Aplikasinya berhenti sendiri", "Catatan penyebabnya ada di file crash.txt di folder %APPDATA%\\Utakaze Camera. Kirim isinya kepada pembuat Utakaze supaya bisa diperbaiki."),
+    ("Mematikan kamera", "Tutup jendela kamera, atau tekan Keluar di kiri bawah. Kameranya langsung mati."),
+];
+
 impl Panel<'_> {
     fn edit(&mut self, area: Rect, edit: impl Fn(&mut Settings) + 'static) {
         self.hits.push((area, Action::Edit(Box::new(edit))));
@@ -662,8 +768,144 @@ impl Panel<'_> {
         }
     }
 
+    /// Halaman Kamera: pilihan kamera dan penataan lirik di sekitar orang.
+    fn camera(&mut self, settings: &Settings, view: &View) {
+        let chosen = view.cameras.iter().find(|(id, _)| *id == settings.camera).map(|(_, name)| name.as_str());
+        if self.select("Kamera", chosen.unwrap_or(if settings.camera.is_empty() { "Otomatis" } else { "Tidak terhubung" }), None) {
+            let automatic = (String::new(), t("Otomatis").to_string());
+            for (id, name) in std::iter::once(&automatic).chain(&view.cameras) {
+                let active = settings.camera == *id;
+                let color = self.tone(active);
+                self.p.text_in(name, self.x + VALUES, self.y + 7.0, self.width - VALUES, 14.0, Font::Kaku, Weight::Normal, color);
+                let id = id.clone();
+                self.edit(Rect::new(self.x + VALUES - 8.0, self.y, self.width - VALUES + 8.0, 31.0), move |s| s.camera = id.clone());
+                self.y += 31.0;
+            }
+            self.y += 6.0;
+        }
+        self.y += self.p.paragraph(view.camera.message(), self.x + VALUES, self.y + 1.0, self.width - VALUES, 12.0, self.colors.soft) + 6.0;
+        self.switch("Cermin", settings.mirror, |s| s.mirror = !s.mirror);
+        self.rule();
+        self.folded("Efek", Effect::ALL, settings.effect, Effect::label, |s, v| s.effect = v);
+        self.hint(match settings.effect {
+            Effect::Off => "Lirik memakai mode di halaman Tampilan.",
+            Effect::Ring => "Lirik berputar mengelilingi badan.",
+            Effect::Halo => "Lingkaran kecil di atas kepala.",
+            Effect::Spiral => "Pita lirik melilit dari bawah ke atas.",
+            Effect::Burst => "Setiap kata melesat keluar dari balik badan.",
+            Effect::Wall => "Lirik besar memenuhi latar di belakang.",
+            Effect::Globe => "Kata-kata berputar di permukaan bola.",
+            Effect::Atom => "Tiga lingkaran miring yang saling menyilang.",
+            Effect::Tornado => "Kata berputar naik dan makin melebar.",
+            Effect::Warp => "Kata datang dari kejauhan, lalu melesat melewati Anda.",
+            Effect::Chat => "Lirik diketik di gelembung obrolan di dekat kepala.",
+            Effect::Thought => "Lirik muncul di awan, seperti sedang dibayangkan.",
+            Effect::Rain => "Kata jatuh, lalu mendarat di kepala dan bahu.",
+            Effect::Wings => "Kata menjadi sayap yang mengepak mengikuti beat.",
+        });
+        if settings.effect == Effect::Off {
+            self.options("Letak lirik", Person::ALL, settings.person, Person::label, |s, v| s.person = v);
+            self.hint(match settings.person {
+                Person::Around => "Mencari tempat kosong di sekitar orang.",
+                Person::Behind => "Lirik mengintip dari belakang orang.",
+                Person::Front => "Selalu di depan, tanpa menghindari orang.",
+            });
+        } else {
+            self.hint("Cara katanya muncul mengikuti Animasi di halaman Gerak.");
+        }
+        if matches!(settings.effect, Effect::Ring | Effect::Halo | Effect::Spiral | Effect::Wall | Effect::Chat | Effect::Thought) {
+            self.switch("Muncul per kata", settings.word_by_word, |s| s.word_by_word = !s.word_by_word);
+        }
+        self.rule();
+        self.folded("Filter", Filter::ALL, settings.filter, Filter::label, |s, v| s.filter = v);
+        if settings.filter != Filter::Off {
+            self.slider("Kekuatan filter", settings.filter_amount, (0.0, 100.0, 1.0), "%", |s, v| s.filter_amount = v);
+        }
+        let percent = (-100.0, 100.0, 1.0);
+        let changed = |values: &[f32]| if values.iter().any(|v| *v != 0.0) { "Diubah" } else { "Asli" };
+        if self.select("Cahaya", changed(&[settings.exposure, settings.contrast, settings.highlights, settings.shadows, settings.warmth, settings.tint, settings.saturation, settings.vignette]), None) {
+            self.slider("Terang", settings.exposure, percent, "", |s, v| s.exposure = v);
+            self.slider("Kontras", settings.contrast, percent, "", |s, v| s.contrast = v);
+            self.slider("Sorotan terang", settings.highlights, percent, "", |s, v| s.highlights = v);
+            self.slider("Bayangan", settings.shadows, percent, "", |s, v| s.shadows = v);
+            self.slider("Suhu warna", settings.warmth, percent, "", |s, v| s.warmth = v);
+            self.slider("Hijau ke ungu", settings.tint, percent, "", |s, v| s.tint = v);
+            self.slider("Kepekatan", settings.saturation, percent, "", |s, v| s.saturation = v);
+            self.slider("Pinggir gelap", settings.vignette, (0.0, 100.0, 1.0), "", |s, v| s.vignette = v);
+        }
+        if self.select("Color grading", changed(&[settings.shadow_color, settings.middle_color, settings.light_color]), None) {
+            self.hue("Bagian gelap", settings.shadow_hue, settings.shadow_color, |s, v| s.shadow_hue = v, |s, v| s.shadow_color = v);
+            self.hue("Bagian tengah", settings.middle_hue, settings.middle_color, |s, v| s.middle_hue = v, |s, v| s.middle_color = v);
+            self.hue("Bagian terang", settings.light_hue, settings.light_color, |s, v| s.light_hue = v, |s, v| s.light_color = v);
+        }
+        if crate::look::Grade::of(settings) != Default::default() {
+            self.link("Kembalikan cahaya dan warna", |s| s.reset_grade());
+        }
+        self.options("Kenali orang", Cutout::ALL, settings.cutout, Cutout::label, |s, v| {
+            // Latar hijaunya langsung diganti, supaya tidak terlihat hijau di Discord
+            match (v, s.backdrop) {
+                (Cutout::Green, Backdrop::Plain) => s.backdrop = Backdrop::Theme,
+                (Cutout::Auto, Backdrop::Theme) if s.cutout == Cutout::Green => s.backdrop = Backdrop::Plain,
+                _ => {}
+            }
+            s.cutout = v;
+        });
+        if settings.cutout == Cutout::Green {
+            self.hint("Untuk avatar atau kain hijau di belakang Anda.");
+        }
+        self.options("Latar", Backdrop::ALL, settings.backdrop, Backdrop::label, |s, v| s.backdrop = v);
+        if settings.backdrop == Backdrop::Blur {
+            self.slider("Kekuatan kabur", settings.blur, (0.0, 100.0, 1.0), "%", |s, v| s.blur = v);
+        }
+        self.slider("Gelapkan latar", settings.dim, (0.0, 80.0, 1.0), "%", |s, v| s.dim = v);
+        self.rule();
+        self.folded("Kepala", Hat::ALL, settings.hat, Hat::label, |s, v| s.hat = v);
+        self.folded("Kacamata", Glasses::ALL, settings.glasses, Glasses::label, |s, v| s.glasses = v);
+        self.folded("Hiasan wajah", Extra::ALL, settings.extra, Extra::label, |s, v| s.extra = v);
+        self.rule();
+        self.folded("Bingkai", Frame::ALL, settings.frame, Frame::label, |s, v| s.frame = v);
+        self.folded("Stiker", Scraps::ALL, settings.scraps, Scraps::label, |s, v| s.scraps = v);
+        self.folded("Kolase", Collage::ALL, settings.collage, Collage::label, |s, v| s.collage = v);
+        if settings.frame != Frame::Off || settings.collage != Collage::Off {
+            self.folded("Warna kertas", Tone::ALL, settings.tone, Tone::label, |s, v| s.tone = v);
+        }
+        if settings.collage != Collage::Off {
+            self.hint("Tekan tombol foto sekali. Setiap foto diambil bergantian, lalu digabung sendiri.");
+        }
+        self.link_to("Edit foto dan video", Command::OpenEditor);
+        self.hint("Terbuka di browser. Fotonya tetap di komputer Anda.");
+        self.rule();
+        self.topic("Kamera virtual", match view.sharing {
+            Sharing::Missing => "Tampil sebagai kamera di Discord, Zoom, OBS, dan aplikasi lain. Cukup dipasang sekali, dan Windows akan meminta izin Anda.",
+            Sharing::Ready => "Sudah terpasang. Pilih kamera Utakaze Camera di Discord atau aplikasi lain, dan biarkan aplikasi ini tetap terbuka.",
+            Sharing::Used => "Sedang dilihat aplikasi lain.",
+        });
+        if view.sharing == Sharing::Missing {
+            self.link_to("Pasang kamera virtual", Command::ShareCamera);
+        } else {
+            self.link_to("Lepas kamera virtual", Command::UnshareCamera);
+        }
+        self.rule();
+        self.link_to("Ambil foto", Command::Photo);
+        self.link_to(if view.recording { "Berhenti merekam" } else { "Mulai merekam video" }, Command::Record);
+        self.link_to("Buka folder foto dan video", Command::OpenAlbum);
+        self.options("Kualitas", Quality::ALL, settings.quality, Quality::label, |s, v| s.quality = v);
+        self.hint(match settings.quality {
+            Quality::Light => "Pas seukuran jendela, paling ringan.",
+            Quality::Hd => "1280 x 720 piksel.",
+            Quality::Full => "1920 x 1080 piksel, untuk komputer yang kuat.",
+        });
+        self.options("Hitung mundur", Timer::ALL, settings.timer, Timer::label, |s, v| s.timer = v);
+        self.options("Suara video", Sound::ALL, settings.sound, Sound::label, |s, v| s.sound = v);
+        self.rule();
+        self.switch("Selalu di atas", settings.camera_on_top, |s| s.camera_on_top = !s.camera_on_top);
+        self.y += 10.0;
+        self.topic("Privasi", CAMERA_PRIVACY);
+        self.topic("Tombol di jendela kamera", CAMERA_KEYS);
+    }
+
     /// Tutorial untuk orang yang baru pertama kali membuka Utakaze.
-    fn tutorial(&mut self, step: usize, settings: &Settings, view: &View) {
+    fn tutorial(&mut self, step: usize, settings: &Settings, view: &View, camera: bool) {
         self.y -= HEADER - 24.0;
         let title = ["Selamat datang", "Sambungkan musik Anda", "Lirik mau tampil seperti apa?", "Pilih gerakannya", "Sebelum mulai", "Tambahkan pintasan ke desktop?", "Tidak apa-apa"][step.min(NOTE)];
         self.p.text(t(title), self.x, self.y, 23.0, Font::Mincho, Weight::Medium, self.colors.ink);
@@ -682,7 +924,8 @@ impl Panel<'_> {
             0 => {
                 self.options("Bahasa", Language::ALL, settings.language, Language::label, |s, v| s.language = v);
                 self.y += 10.0;
-                for text in ["Utakaze menampilkan lirik lagu yang sedang Anda putar, langsung di atas desktop dan mengikuti nyanyiannya.", "Lirik tidak menghalangi klik, jadi Anda tetap bisa bekerja atau bermain seperti biasa."] {
+                let camera_text = ["Utakaze Camera menampilkan lirik lagu yang sedang Anda putar di gambar kamera, mengikuti nyanyiannya.", CAMERA_PRIVACY];
+                for text in if camera { camera_text } else { ["Utakaze menampilkan lirik lagu yang sedang Anda putar, langsung di atas desktop dan mengikuti nyanyiannya.", "Lirik tidak menghalangi klik, jadi Anda tetap bisa bekerja atau bermain seperti biasa."] } {
                     self.y += self.p.paragraph(text, self.x, self.y, self.width, 15.0, ink) + 12.0;
                 }
             }
@@ -729,6 +972,12 @@ impl Panel<'_> {
                 self.y += 6.0;
                 self.y += self.p.paragraph("Semua bisa diatur lebih rinci nanti di halaman Gerak.", self.x, self.y, self.width, 13.0, self.colors.soft);
             }
+            4 if camera => {
+                self.topic("Letak lirik", "Utakaze mengenali Anda di kamera, lalu menaruh lirik di tempat yang kosong. Bisa juga di belakang Anda. Pilih di halaman Kamera.");
+                self.topic("Foto dan video", "Gerakkan mouse di jendela kamera, lalu tekan tombol putih untuk foto atau tombol merah untuk video. Hasilnya ada di folder Gambar, di dalam folder Utakaze Camera.");
+                self.topic("Filter dan aksesori", "Di halaman Kamera ada filter warna, latar kabur, topi, kacamata, dan hiasan wajah. Panah kiri dan kanan di jendela kamera mengganti filter.");
+                self.topic("Privasi", CAMERA_PRIVACY);
+            }
             4 => {
                 self.topic("Menutup jendela ini", "Lirik tetap berjalan. Buka lagi lewat ikon Utakaze di dekat jam Windows. Untuk berhenti, tekan Keluar.");
                 self.topic("Tombol cepat", "Ctrl+Alt+L menyembunyikan lirik. Ctrl+Alt+M menggeser letaknya, kecuali di mode Menyebar.");
@@ -740,7 +989,7 @@ impl Panel<'_> {
             }
             _ => {
                 self.y += self.p.paragraph("Dengan pintasan, Utakaze bisa dibuka langsung dari desktop, tanpa mencari filenya lagi.", self.x, self.y, self.width, 15.0, ink) + 12.0;
-                self.y += self.p.paragraph("Kalau Utakaze.exe nanti dipindahkan, buat pintasannya sekali lagi dari halaman Panduan.", self.x, self.y, self.width, 13.0, self.colors.soft);
+                self.y += self.p.paragraph("Kalau file aplikasinya nanti dipindahkan, buat pintasannya sekali lagi dari halaman Panduan.", self.x, self.y, self.width, 13.0, self.colors.soft);
             }
         }
 
@@ -870,6 +1119,14 @@ impl Panel<'_> {
         self.y += ROW;
     }
 
+    /// Satu warna color grading: pilihan warnanya, lalu kekuatannya.
+    fn hue(&mut self, name: &str, hue: f32, power: f32, set_hue: fn(&mut Settings, f32), set_power: fn(&mut Settings, f32)) {
+        let part = |shift: f32| ((((hue / 60.0 + shift).rem_euclid(6.0) - 3.0).abs() - 1.0).clamp(0.0, 1.0) * 190.0 + 50.0) as u8;
+        self.p.fill(Rect::new(self.x + VALUES - 34.0, self.y + 10.0, 18.0, 13.0), 0.0, Color(part(0.0), part(4.0), part(2.0)), 1.0);
+        self.slider(name, hue, (0.0, 360.0, 1.0), "\u{b0}", set_hue);
+        self.slider("", power, (0.0, 100.0, 1.0), "%", set_power);
+    }
+
     fn switch(&mut self, name: &str, on: bool, toggle: fn(&mut Settings)) {
         self.name(name);
         let x = self.x + VALUES;
@@ -887,6 +1144,29 @@ impl Panel<'_> {
         self.p.label("Ganti", area.x + 40.0, self.y + 7.0, 14.0, tone);
         self.hits.push((area, Action::Command(command)));
         self.y += ROW;
+    }
+
+    fn updates(&mut self, now: &Update, automatic: bool) {
+        self.rule();
+        self.switch("Update otomatis", automatic, |s| s.updates = !s.updates);
+        let text = match now {
+            Update::Unknown => String::new(),
+            Update::Checking => t("Memeriksa versi baru").into(),
+            Update::Latest => t("Ini sudah versi terbaru.").into(),
+            Update::Downloading(version) => format!("{} {version}", t("Mengunduh versi")),
+            Update::Ready(version) => format!("{} {version}. {}", t("Sudah terpasang: versi"), t("Dipakai saat dibuka lagi.")),
+            Update::Blocked(version) => format!("{} {version}. {}", t("Ada versi"), t("Foldernya tidak bisa ditulis, jadi unduh sendiri.")),
+            Update::Failed => t("Versi baru tidak bisa diperiksa. Dicoba lagi nanti.").into(),
+        };
+        self.p.label(&format!("{} {}", t("Versi"), crate::update::VERSION), self.x, self.y + 7.0, 14.0, self.colors.soft);
+        let height = self.p.paragraph(&text, self.x + VALUES, self.y + 7.0, self.width - VALUES, 13.0, self.colors.soft);
+        self.y += (height + 12.0).max(ROW - 6.0);
+        match now {
+            Update::Checking | Update::Downloading(_) => {}
+            Update::Ready(_) => self.link_to("Mulai ulang sekarang", Command::Restart),
+            Update::Blocked(_) => self.link_to("Buka halaman unduhan", Command::OpenReleases),
+            _ => self.link_to("Periksa pembaruan", Command::CheckUpdate),
+        }
     }
 
     fn link(&mut self, text: &str, edit: fn(&mut Settings)) {
@@ -961,20 +1241,33 @@ pub(crate) mod tests {
     fn everything_is_translated() {
         let draw_all = |language| {
             for (mode, source) in Mode::ALL.iter().zip(Source::ALL.iter().cycle()) {
-                for page in 0..PAGES.len() + DONE {
-                    let settings = Settings { language, mode: *mode, source: *source, guided: page < PAGES.len(), ..Default::default() };
+                for (page, camera) in (0..PAGES.len() + DONE).map(|p| (p, false)).chain((0..CAMERA_PAGES.len() + DONE).map(|p| (p, true))) {
+                    let count = if camera { CAMERA_PAGES.len() } else { PAGES.len() };
+                    let settings = Settings { language, mode: *mode, source: *source, person: Person::ALL[page % 3], effect: Effect::ALL[if page == 0 { *mode as usize % 5 } else { 0 }], guided: page < count, ..Default::default() };
                     let mut control = Control::new(800, 4000, 1.0);
-                    for open in [None, Some("Preset warna"), Some("Elemen"), Some("Font"), Some("Preset gerak"), Some("Animasi")] {
+                    control.camera = camera;
+                    let version = || "9.9.9".to_string();
+                    control.update = [Update::Unknown, Update::Checking, Update::Latest, Update::Downloading(version()), Update::Ready(version()), Update::Blocked(version()), Update::Failed][*mode as usize % 5 + if camera { 2 } else { 0 }].clone();
+                    for open in [None, Some("Kamera"), Some("Efek"), Some("Filter"), Some("Kepala"), Some("Kacamata"), Some("Hiasan wajah"), Some("Bingkai"), Some("Stiker"), Some("Kolase"), Some("Warna kertas"), Some("Cahaya"), Some("Color grading"), Some("Preset warna"), Some("Elemen"), Some("Font"), Some("Preset gerak"), Some("Animasi")] {
                     control.open = open;
-                    (control.page, control.step) = (page.min(PAGES.len() - 1), page.saturating_sub(PAGES.len()));
+                    (control.page, control.step) = (page.min(count - 1), page.saturating_sub(count));
                     control.draw(&View { player: Player::Demo, ..Default::default() }, &settings);
+                    }
+                    if camera && page == 0 {
+                        control.draw(&View::default(), &Settings { language, effect: Effect::Wall, ..Default::default() });
+                        for (i, effect) in Effect::ALL.iter().enumerate() {
+                            control.draw(&View { recording: i % 2 == 0, sharing: [Sharing::Missing, Sharing::Ready, Sharing::Used][i % 3], ..Default::default() }, &Settings { language, effect: *effect, quality: Quality::ALL[i % 3], backdrop: Backdrop::ALL[i % 4], exposure: i as f32, shadow_color: (i / 2) as f32, collage: Collage::ALL[i % 10], filter: Filter::ALL[i], cutout: Cutout::ALL[i % 2], ..Default::default() });
+                        }
+                    }
+                    for state in [CameraState::Opening, CameraState::Live, CameraState::Missing, CameraState::Denied, CameraState::Busy] {
+                        SEEN.with_borrow_mut(|seen| seen.push(t(state.message()).into()));
                     }
                 }
             }
             SEEN.with_borrow_mut(std::mem::take)
         };
         // Nama diri dan istilah yang memang sama di kedua bahasa
-        let same = ["Zen Maru", "Zen Kaku", "Shippori", "Segoe UI", "Georgia", "Font", "Normal", "Floating", "Cinematic", "Compact", "Utakaze", "Sakura",
+        let same = ["Zen Maru", "Zen Kaku", "Shippori", "Segoe UI", "Georgia", "Font", "Normal", "Floating", "Cinematic", "Compact", "Utakaze", "Camera", "Halo", "Spiral", "Atom", "Tornado", "Bubble chat", "Filter", "Pastel", "Film", "Noir", "Polaroid", "Scrapbook", "Mint", "Color grading", "Headphone", "HD", "Full HD", "Sakura",
             "Lavender", "Aurora", "Splash", "Neon", "Domino", "Puzzle", "Matcha", "Mint", "Retro", "Music edit", "Hype", "Error 404", "Glitch", "Zoom", "Shake", "Spotify", "YouTube Music", "Indonesia", "English"];
         let (indonesian, english) = (draw_all(Language::Indonesia), draw_all(Language::English));
         crate::language::set(Language::Indonesia);
@@ -1056,5 +1349,24 @@ pub(crate) mod tests {
             assert_eq!(control.step, expected);
             assert_eq!(settings.guided, expected == 0);
         }
+    }
+
+    #[test]
+    fn camera_page_picks_a_camera_and_a_place() {
+        let view = View { cameras: vec![("a".into(), "Webcam A".into()), ("b".into(), "Webcam B".into())], ..Default::default() };
+        let mut settings = Settings::default();
+        let mut control = Control::new(800, 2400, 1.0);
+        control.camera = true;
+        control.unfold("Kamera");
+        let (mut cameras, mut places) = (Vec::new(), Vec::new());
+        control.draw(&view, &settings);
+        let hits: Vec<(f32, f32)> = control.hits.iter().filter(|h| matches!(h.action, Action::Edit(_))).map(|h| (h.area.x + 5.0, h.area.y + 5.0)).collect();
+        for (x, y) in hits {
+            control.press(x, y, &mut settings, &view);
+            cameras.push(settings.camera.clone());
+            places.push(settings.person);
+        }
+        assert!(["", "a", "b"].iter().all(|id| cameras.iter().any(|c| c == id)));
+        assert!(Person::ALL.iter().all(|place| places.contains(place)));
     }
 }

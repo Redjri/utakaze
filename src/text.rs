@@ -38,6 +38,7 @@ pub fn is_font(data: &[u8]) -> bool {
 }
 
 /// Font cadangan untuk huruf yang tidak ada di font utama.
+#[cfg(not(target_arch = "wasm32"))]
 const FALLBACK: &[Source] = &[
     Source::System("segoeuib.ttf"),  // Kiril, Yunani, Vietnam, Arab, Ibrani
     Source::System("YuGothB.ttc"),   // Jepang
@@ -48,6 +49,25 @@ const FALLBACK: &[Source] = &[
     Source::System("Nirmala.ttc"),
     Source::System("seguisym.ttf"),  // Simbol
 ];
+
+/// Di Android fontnya dititipkan oleh aplikasinya lewat `give_font`, hanya saat diperlukan.
+#[cfg(target_arch = "wasm32")]
+const FALLBACK: &[Source] = &[Source::System("latin"), Source::System("cjk"), Source::System("other")];
+
+/// Font titipan, dan huruf terakhir yang belum ada fontnya.
+static GIVEN: RwLock<Vec<(&'static str, &'static [u8])>> = RwLock::new(Vec::new());
+static MISSING: RwLock<Option<char>> = RwLock::new(None);
+
+/// Font ini dipakai terus sampai aplikasi ditutup, jadi memorinya sengaja tidak dilepas.
+pub fn give_font(name: &'static str, data: Vec<u8>) {
+    let mut given = GIVEN.write().unwrap();
+    given.retain(|font| font.0 != name);
+    given.push((name, Box::leak(data.into_boxed_slice())));
+}
+
+pub fn take_missing() -> Option<char> {
+    MISSING.write().unwrap().take()
+}
 
 fn primary(font: Font, weight: Weight) -> Source {
     match (font, weight) {
@@ -139,7 +159,11 @@ impl Fonts {
             .entry(source)
             .or_insert_with(|| match source {
                 Source::Embedded(data) => Face::from_slice(data, 0),
-                Source::System(name) => map(&system_folder().join(name)),
+                Source::System(name) => match GIVEN.read().unwrap().iter().find(|font| font.0 == name) {
+                    Some(font) => Face::from_slice(font.1, 0),
+                    None if cfg!(target_arch = "wasm32") => None,
+                    None => map(&system_folder().join(name)),
+                },
                 Source::Own(_) => OWN_FONT.read().unwrap().as_deref().and_then(map),
             })
             .as_ref()
@@ -151,6 +175,9 @@ impl Fonts {
             if self.face(source).is_some_and(|face| face.glyph_index(c).is_some()) {
                 return source;
             }
+        }
+        if !c.is_control() {
+            *MISSING.write().unwrap() = Some(c);
         }
         main
     }

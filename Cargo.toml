@@ -1,8 +1,22 @@
 [package]
 name = "utakaze"
-version = "0.12.0"
+version = "0.21.0"
 edition = "2021"
 description = "Lirik lagu real-time di atas desktop Windows"
+
+default-run = "utakaze"
+
+[[bin]]
+name = "utakaze"
+path = "src/main.rs"
+
+[[bin]]
+name = "utakaze-camera"
+path = "src/bin/utakaze-camera.rs"
+
+[features]
+# Untuk mencoba Utakaze Camera tanpa webcam: gambarnya dari foto PNG di UTAKAZE_PHOTO
+photo = []
 
 [dependencies]
 memmap2 = "0.9"
@@ -30,14 +44,23 @@ features = [
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
+    "Win32_Media_DirectShow",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_MediaFoundation",
     "Win32_Networking_WinHttp",
     "Win32_Security",
+    "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Kernel",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
+    "Win32_System_Ole",
     "Win32_System_Performance",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_System_WinRT",
@@ -47,6 +70,10 @@ features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ]
+
+# Dipakai oleh #[interface] dan #[implement] di src/win/show_camera.rs
+[target.'cfg(windows)'.dependencies.windows-core]
+version = "0.101"
 
 # Utamakan ukuran kecil dan memori hemat
 [profile.release]

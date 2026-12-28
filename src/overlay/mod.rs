@@ -1,12 +1,15 @@
 //! Overlay lirik. Setiap potongan lirik digambar di kanvas kecilnya sendiri, lalu
 //! Windows menampilkannya sebagai jendela transparan kecil. Karena tidak ada jendela
 //! seluas layar, RAM dan beban kartu grafis tetap rendah.
+mod around;
 mod decor;
 mod intro;
 mod lines;
 mod liquid;
+mod playful;
 mod scatter;
 mod single;
+mod toon;
 mod water;
 
 pub use water::Touch;
@@ -16,7 +19,7 @@ use crate::{
     canvas::{Affine, Canvas, Draw},
     lyrics::Line,
     motion::{self, Pose},
-    settings::{Animation, Color, Decor, Mode, Performance, Settings},
+    settings::{Animation, Color, Decor, Effect, Mode, Performance, Settings},
     text::{split_letters, Fonts, Sprite, MIDDLE},
 };
 
@@ -45,7 +48,18 @@ pub struct Frame<'a> {
     pub touches: &'a RefCell<Vec<Touch>>,
     /// Nomor gambar, jika elemen boleh diperbarui bergantian. None = semuanya setiap kali.
     pub turn: Option<u64>,
+    /// Letak orang di gambar kamera yang harus dihindari lirik.
+    pub avoid: Option<&'a crate::person::Grid>,
+    /// Letak kepala dan badan orang, untuk efek yang mengelilinginya.
+    pub body: Option<crate::person::Body>,
+    /// Bentuk kasar orang, tempat kata bisa mendarat.
+    pub outline: Option<&'a crate::person::Grid>,
 }
+
+/// Penanda di nomor kanvas: selalu di depan atau selalu di belakang orang. Tanpa penanda,
+/// letaknya mengikuti pilihan pengguna.
+pub const FRONT: u64 = 1 << 62;
+pub const BACK: u64 = 1 << 61;
 
 impl Frame<'_> {
     /// Elemen ini giliran istirahat, jadi jendelanya dibiarkan seperti gambar sebelumnya.
@@ -158,17 +172,24 @@ pub(crate) struct WordView {
     flowing: Option<f64>,
     flow: f32,
     wet: f32,
+    /// Awan, ledakan, atau debu untuk animasi kartun.
+    prop: Option<toon::Prop>,
 }
 
 impl WordView {
     fn new(fonts: &mut Fonts, text: &str, time: f64, style: Animation, settings: &Settings, size: f32) -> WordView {
+        WordView::build(fonts, text, time, style, settings, size, motion::moves_letters(style) || settings.depth > 0.0)
+    }
+
+    /// `letters` = setiap huruf menjadi gambar sendiri, supaya bisa bergerak sendiri-sendiri.
+    fn build(fonts: &mut Fonts, text: &str, time: f64, style: Animation, settings: &Settings, size: f32, letters: bool) -> WordView {
         let text = text.trim();
-        let pieces = if motion::moves_letters(style) || settings.depth > 0.0 { split_letters(text) } else { vec![text] };
+        let pieces = if letters { split_letters(text) } else { vec![text] };
         let mut width = 0.0;
-        let parts: Vec<(Sprite, f32)> = pieces
+        let mut parts: Vec<(Sprite, f32)> = pieces
             .into_iter()
             .map(|piece| {
-                let sprite = if style == Animation::Splash {
+                let sprite = if matches!(style, Animation::Splash | Animation::Balloon) {
                     fonts.thick_sprite(piece, settings.font, settings.weight, size)
                 } else {
                     fonts.sprite(piece, settings.font, settings.weight, size)
@@ -180,7 +201,12 @@ impl WordView {
             .collect();
         // Panel Compact terlalu sempit untuk tetesan
         let liquid = (style == Animation::Splash && settings.mode != Mode::Compact).then(|| liquid::Liquid::new(&parts, text, size));
-        WordView { liquid, flowing: None, flow: 0.0, wet: 0.0, parts, width, time, shown: None, heat: 0.0, last: false, sung: false, fresh: Cell::new(false), struck: None, since: None }
+        // Di mode baris, awannya akan menutupi baris lain
+        let prop = matches!(settings.mode, Mode::Scatter | Mode::Single).then(|| toon::Prop::new(style, text, width, size)).flatten();
+        if prop.as_ref().is_some_and(toon::Prop::is_page) {
+            parts.iter_mut().for_each(|(sprite, _)| sprite.shade = Vec::new());
+        }
+        WordView { prop, liquid, flowing: None, flow: 0.0, wet: 0.0, parts, width, time, shown: None, heat: 0.0, last: false, sung: false, fresh: Cell::new(false), struck: None, since: None }
     }
 
     /// Memulai hentakan dan tetesan tepat saat kata dinyanyikan. Dipanggil di setiap frame.
@@ -218,7 +244,8 @@ impl WordView {
             let spot = place(0.0, 0.0);
             frame.touches.borrow_mut().push(Touch { x: spot.x, y: spot.y, width: self.width * spot.scale_x.abs(), size: size * spot.scale_y.abs() });
         }
-        let color = blend(settings.text_color, settings.highlight_color, self.heat);
+        let ink = self.prop.as_ref().and_then(|prop| prop.ink(settings, self.heat));
+        let color = ink.unwrap_or_else(|| blend(settings.text_color, settings.highlight_color, self.heat));
         let punch = self.since.map(motion::punch);
         let strength = settings.punch / 100.0;
         // Di mode baris ruangnya sempit, jadi hentakannya lebih kecil
@@ -250,7 +277,7 @@ impl WordView {
                     place: Affine::new(spot.x, spot.y, spot.angle + pose.turn + turn, pose.skew, spot.scale_x * pose.scale_x * seen.scale_x * grow, spot.scale_y * pose.scale_y * seen.scale_y * grow),
                     center: (sprite.origin.0 + sprite.advance / 2.0, sprite.origin.1 - size * MIDDLE),
                     color,
-                    glow: Some((settings.highlight_color, (self.heat * 0.55 + flash * 0.4 + pose.glow * 0.7).min(1.0))),
+                    glow: Some((settings.highlight_color, (self.heat * 0.55 + flash * 0.4 + pose.glow * 0.7).min(1.0))).filter(|_| ink.is_none()),
                     alpha: pose.alpha * seen.alpha * alpha,
                     blur: pose.blur,
                     ghost: if pose.ghost == 0.0 && flash > 0.05 { flash * 0.05 * size } else { pose.ghost * size },
@@ -261,6 +288,9 @@ impl WordView {
                 echoes.push(Draw { color: settings.highlight_color, glow: None, alpha: spread.alpha * (1.0 - echo) * 0.5 * strength, blur: echo, ghost: 0.0, ..spread });
             }
             words.push(draw(grow));
+        }
+        if let Some(prop) = &self.prop {
+            prop.draw(out, self.width, size, grow, shift, &pose(0), alpha, &place, frame);
         }
         if let Some(liquid) = self.liquid.as_ref().filter(|_| self.wet > 0.01) {
             liquid.draw(out, &self.parts, self.width, size, self.flow, self.wet, grow, shift, color, alpha, &place, &pose);
@@ -315,6 +345,8 @@ pub struct Overlay {
     song: Song,
     beat: Beat,
     scatter: scatter::Scatter,
+    around: around::Around,
+    playful: playful::Playful,
     single: single::Single,
     lines: lines::LinesView,
     intro: intro::Intro,
@@ -332,6 +364,8 @@ impl Default for Overlay {
             song: Song { title: String::new(), artist: String::new(), duration: 0.0, lines: Vec::new() },
             beat: Beat::default(),
             scatter: Default::default(),
+            around: Default::default(),
+            playful: Default::default(),
             single: Default::default(),
             lines: Default::default(),
             intro: Default::default(),
@@ -353,6 +387,8 @@ impl Overlay {
     /// Melepas semua gambar dari memori.
     pub fn clear(&mut self) {
         self.scatter = Default::default();
+        self.around = Default::default();
+        self.playful = Default::default();
         self.single = Default::default();
         self.lines.clear();
         self.decor.clear();
@@ -387,6 +423,15 @@ impl Overlay {
         for value in [&mut appearance.timing, &mut appearance.punch, &mut appearance.decor_amount, &mut appearance.decor_size, &mut appearance.zoom, &mut appearance.shake, &mut appearance.opacity, &mut appearance.offset_x, &mut appearance.offset_y] {
             *value = 0.0;
         }
+        // Pilihan kamera tidak mengubah susunan lirik
+        let plain = Settings::default();
+        (appearance.camera, appearance.mirror, appearance.person, appearance.dim) = (plain.camera, plain.mirror, plain.person, plain.dim);
+        (appearance.filter, appearance.filter_amount, appearance.backdrop, appearance.camera_on_top) = (plain.filter, plain.filter_amount, plain.backdrop, plain.camera_on_top);
+        appearance.cutout = plain.cutout;
+        appearance.reset_grade();
+        appearance.blur = plain.blur;
+        (appearance.hat, appearance.glasses, appearance.extra) = (plain.hat, plain.glasses, plain.extra);
+        (appearance.quality, appearance.timer, appearance.sound) = (plain.quality, plain.timer, plain.sound);
         appearance.depth = appearance.depth.signum(); // Hanya pecahan hurufnya yang berpengaruh
         appearance.decor = Decor::Off;
         appearance.performance = Performance::Balanced;
@@ -415,7 +460,11 @@ impl Overlay {
         let show_intro = frame.settings.intro && mode != Mode::Compact;
         let camera = self.beat.camera(frame, middle);
         let intro = self.intro.draw(frame, show_intro, &camera, &mut self.fonts, &mut self.canvas, sink);
-        if mode == Mode::Scatter {
+        if matches!(frame.settings.effect, Effect::Chat | Effect::Rain | Effect::Wings | Effect::Thought) {
+            self.playful.draw(frame, &self.song, &camera, &mut self.fonts, &mut self.canvas, sink);
+        } else if frame.settings.effect != Effect::Off {
+            self.around.draw(frame, &self.song, &camera, &mut self.fonts, &mut self.canvas, sink);
+        } else if mode == Mode::Scatter {
             self.scatter.draw(frame, &self.song, &camera, &mut self.fonts, &mut self.canvas, sink);
         } else {
             let (x, y, w, h) = lines::layout_box(frame);

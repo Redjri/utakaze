@@ -4,3 +4,8 @@ preview/
 
 # File .exe dibagikan lewat halaman Releases, bukan disimpan di repo
 *.exe
+
+# Aplikasi Android dibagikan lewat Releases. Kuncinya rahasia, jangan pernah masuk ke GitHub
+*.apk
+*.idsig
+*.keystore

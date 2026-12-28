@@ -17,7 +17,7 @@ impl Opening {
         Opening { time: 0.0, emblem: None }
     }
 
-    pub fn draw(&mut self, image: &mut Pixmap, fonts: &mut Fonts, scale: f32, theme: Theme) {
+    pub fn draw(&mut self, image: &mut Pixmap, fonts: &mut Fonts, scale: f32, theme: Theme, camera: bool) {
         let colors = palette(theme);
         let (width, height) = (image.width() as f32 / scale, image.height() as f32 / scale);
         let size = (EMBLEM * scale) as u32;
@@ -38,7 +38,7 @@ impl Opening {
         let (picture, filled) = self.emblem.as_mut().unwrap().1.image(part(0.1, 1.5));
         p.emblem(picture, (width - EMBLEM) / 2.0, top, filled, part(0.0, 0.5));
 
-        let name = "Utakaze";
+        let name = if camera { "Utakaze Camera" } else { "Utakaze" };
         let mut x = (width - p.fonts_width(name, Font::Mincho, Weight::Medium, NAME)) / 2.0;
         for (i, letter) in name.char_indices() {
             let arrived = part(0.35 + i as f32 * 0.07, 0.8);
@@ -47,7 +47,7 @@ impl Opening {
             p.text(&name[i..i + letter.len_utf8()], x + 34.0 * away, top + EMBLEM + 26.0 + lift, NAME, Font::Mincho, Weight::Medium, fade(colors.ink, arrived));
             x += p.fonts_width(&name[i..i + letter.len_utf8()], Font::Mincho, Weight::Medium, NAME);
         }
-        let label = "Menyiapkan lirik Anda...";
+        let label = if camera { "Menyiapkan kamera dan lirik..." } else { "Menyiapkan lirik Anda..." };
         let x = (width - p.width(label, 13.0)) / 2.0;
         p.text(t(label), x, top + EMBLEM + 92.0, 13.0, Font::Kaku, Weight::Normal, fade(colors.soft, part(0.8, 0.6)));
     }

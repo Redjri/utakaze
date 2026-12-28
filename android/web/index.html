@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#10171b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Utakaze">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-180.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Utakaze Camera</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<main id="stage">
+  <canvas id="view" width="720" height="1280"></canvas>
+  <p id="notice" hidden></p>
+  <div id="flash"></div>
+  <output id="count"></output>
+</main>
+<header>
+  <button id="music" aria-haspopup="dialog"><span id="title"></span><small id="status"></small></button>
+  <button id="timer" class="round"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 1.5M9.5 2.5h5"/></svg></button>
+  <button id="more" class="round"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
+</header>
+<output id="clock" hidden></output>
+<output id="toast" role="status"></output>
+<div id="box" hidden><button><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button><i><svg viewBox="0 0 24 24"><path d="M8 16L16 8M10 8h6v6M8 10v6h6"/></svg></i></div>
+<button id="pick" hidden></button>
+<div id="reel" hidden><button></button><input type="range" min="0" max="1000" value="0"><b></b></div>
+<section id="panel" hidden></section>
+<aside id="update" hidden><span></span><button></button></aside>
+<section id="result" hidden></section>
+<footer>
+  <nav id="tabs"></nav>
+  <div id="controls">
+    <button id="last" class="round"></button>
+    <div id="middle">
+      <button id="shutter"><i></i></button>
+      <div id="kind" role="radiogroup"></div>
+    </div>
+    <button id="flip" class="round"><svg viewBox="0 0 24 24"><path d="M5 10a7.5 7.5 0 0 1 13-3l1.5 1.7M19.5 4.5v4.200h-4.200M19 14a7.5 7.5 0 0 1-13 3l-1.5-1.700M4.5 19.5v-4.200h4.200"/></svg></button>
+  </div>
+  <div id="keep" hidden><button class="round"><svg viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg></button><button class="wide"></button><button class="round"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9.5h.01"/></svg></button></div>
+</footer>
+<input id="files" type="file" accept="image/*,video/*" multiple hidden>
+<video id="video" playsinline muted></video>
+<script>
+  // WebView yang terlalu lama tidak bisa menjalankan aplikasinya. Beri tahu caranya, jangan layar kosong.
+  addEventListener('unhandledrejection', tellOld);
+  addEventListener('error', tellOld, true);
+  function tellOld(event) {
+    if (window.started) return;
+    var note = document.getElementById('notice');
+    note.hidden = false;
+    note.textContent = !window.Android ? 'Perbarui browser atau iOS Anda (minimal iOS 16.4), lalu buka lagi. / Update your browser or iOS (at least iOS 16.4), then open again.' : 'Perbarui "Android System WebView" dan Chrome di Play Store, lalu buka lagi. / Update "Android System WebView" and Chrome in the Play Store, then open again.';
+    console.error(event.reason || event.message);
+  }
+</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,12 +1,15 @@
 //! Mencari lirik di LRCLIB dan menyimpannya di komputer supaya tidak dicari berulang.
 use super::{lrc, lyricsfile, matching, matching::Record, word_timing::add_word_times, Lyrics, Status, Track};
 use serde::{Deserialize, Serialize};
-use std::{fs, hash::{Hash, Hasher}, path::PathBuf, sync::mpsc, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{fs, hash::{Hash, Hasher}, path::PathBuf, time::{ SystemTime, UNIX_EPOCH}};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::mpsc;
 
 /// Naikkan jika bentuk data berubah, supaya cache lama tidak dipakai.
 const CACHE_VERSION: u32 = 2;
 const RECHECK_MISSING: u64 = 6 * 60 * 60;
-const EXTRA_WAIT: Duration = Duration::from_millis(1200);
+#[cfg(not(target_arch = "wasm32"))]
+const EXTRA_WAIT: std::time::Duration = std::time::Duration::from_millis(1200);
 
 /// Mengirim permintaan ke "/api/..." dan mengembalikan (kode status, isi).
 pub type Fetch = fn(&str) -> Result<(u32, Vec<u8>), String>;
@@ -53,17 +56,16 @@ impl LyricsService {
         Ok(lyrics)
     }
 
-    fn download(&self, track: &Track) -> Result<Lyrics, String> {
+    pub fn download(&self, track: &Track) -> Result<Lyrics, String> {
         let mut search = format!("/api/search?track_name={}", encode(&matching::clean_title(&track.title)));
         if !track.artist.is_empty() {
             search += &format!("&artist_name={}", encode(matching::first_artist(&track.artist)));
         }
         // Kedua pencarian berjalan bersamaan supaya lirik lebih cepat siap
-        let (sender, searching) = mpsc::channel();
         let (fetch, wanted) = (self.fetch, track.clone());
-        std::thread::spawn(move || {
+        let searching = Later::start(move || {
             let records = request::<Vec<Record>>(fetch, &search);
-            let _ = sender.send(records.map(|found| matching::pick_best(&wanted, found.unwrap_or_default())));
+            records.map(|found| matching::pick_best(&wanted, found.unwrap_or_default()))
         });
 
         let mut exact = None;
@@ -81,7 +83,7 @@ impl LyricsService {
         if let Some(record) = exact.as_ref().filter(|r| matching::is_synced(track, r)) {
             if !record.has_word_sync {
                 // Mungkin ada versi dengan waktu per kata. Tunggu sebentar saja.
-                if let Ok(Ok(Some(other))) = searching.recv_timeout(EXTRA_WAIT) {
+                if let Some(Ok(Some(other))) = searching.soon() {
                     if other.has_word_sync && matching::is_synced(track, &other) {
                         return Ok(to_lyrics(track, Some(other)));
                     }
@@ -89,7 +91,7 @@ impl LyricsService {
             }
             return Ok(to_lyrics(track, exact));
         }
-        let found = searching.recv().map_err(|e| e.to_string())??;
+        let found = searching.wait()?;
         if found.as_ref().is_some_and(|r| matching::is_synced(track, r)) {
             return Ok(to_lyrics(track, found));
         }
@@ -113,6 +115,44 @@ impl LyricsService {
         }
         paths.push(format!("/api/search?track_name={}", encode(forms.get(1).unwrap_or(&forms[0]))));
         paths
+    }
+}
+
+type Answer = Result<Option<Record>, String>;
+
+/// Pekerjaan di thread lain yang hasilnya ditunggu belakangan.
+#[cfg(not(target_arch = "wasm32"))]
+struct Later(mpsc::Receiver<Answer>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Later {
+    fn start(work: impl FnOnce() -> Answer + Send + 'static) -> Later {
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || { let _ = sender.send(work()); });
+        Later(receiver)
+    }
+    fn soon(&self) -> Option<Answer> {
+        self.0.recv_timeout(EXTRA_WAIT).ok()
+    }
+    fn wait(self) -> Answer {
+        self.0.recv().map_err(|e| e.to_string())?
+    }
+}
+
+/// Di Android jawabannya sudah diambil lebih dulu oleh aplikasinya, jadi tidak perlu thread.
+#[cfg(target_arch = "wasm32")]
+struct Later(Answer);
+
+#[cfg(target_arch = "wasm32")]
+impl Later {
+    fn start(work: impl FnOnce() -> Answer) -> Later {
+        Later(work())
+    }
+    fn soon(&self) -> Option<Answer> {
+        Some(self.0.clone())
+    }
+    fn wait(self) -> Answer {
+        self.0
     }
 }
 

@@ -19,12 +19,23 @@ impl Drop for Handle {
 }
 
 const LIMIT: usize = 8 * 1024 * 1024;
+/// Aplikasinya sendiri sekitar 7 MB. Selebihnya tempat untuk tumbuh.
+const FILE_LIMIT: usize = 64 * 1024 * 1024;
 
 pub fn fetch(path: &str) -> Result<(u32, Vec<u8>), String> {
     get("lrclib.net", INTERNET_DEFAULT_HTTPS_PORT, true, path)
 }
 
 pub fn get(host: &str, port: u16, secure: bool, path: &str) -> Result<(u32, Vec<u8>), String> {
+    download(host, port, secure, path, LIMIT)
+}
+
+/// Mengunduh berkas yang lebih besar, misalnya versi baru aplikasi ini.
+pub fn file(host: &str, port: u16, secure: bool, path: &str) -> Result<(u32, Vec<u8>), String> {
+    download(host, port, secure, path, FILE_LIMIT)
+}
+
+fn download(host: &str, port: u16, secure: bool, path: &str, limit: usize) -> Result<(u32, Vec<u8>), String> {
     let text = |error: windows::core::Error| error.to_string();
     let agent = wide(concat!("Utakaze v", env!("CARGO_PKG_VERSION")));
     let (host, path) = (wide(host), wide(path));
@@ -49,8 +60,8 @@ pub fn get(host: &str, port: u16, secure: bool, path: &str) -> Result<(u32, Vec<
                 return Ok((status, body));
             }
             body.extend_from_slice(&part[..read as usize]);
-            if body.len() > LIMIT {
-                return Err("Jawaban LRCLIB terlalu besar".into());
+            if body.len() > limit {
+                return Err("Jawabannya terlalu besar".into());
             }
         }
     }
