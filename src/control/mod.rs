@@ -803,6 +803,10 @@ impl Panel<'_> {
             Effect::Thought => "Lirik muncul di awan, seperti sedang dibayangkan.",
             Effect::Rain => "Kata jatuh, lalu mendarat di kepala dan bahu.",
             Effect::Wings => "Kata menjadi sayap yang mengepak mengikuti beat.",
+            Effect::Drama => "Judul film lawas dengan sorot lampu dan kelopak bunga.",
+            Effect::Tape => "Lirik berjalan di pita yang melintang di depan dan belakang.",
+            Effect::Balloons => "Setiap kata menjadi balon yang talinya Anda pegang.",
+            Effect::Constellation => "Kata menjadi bintang yang tersambung di atas kepala.",
         });
         if settings.effect == Effect::Off {
             self.options("Letak lirik", Person::ALL, settings.person, Person::label, |s, v| s.person = v);
@@ -814,7 +818,7 @@ impl Panel<'_> {
         } else {
             self.hint("Cara katanya muncul mengikuti Animasi di halaman Gerak.");
         }
-        if matches!(settings.effect, Effect::Ring | Effect::Halo | Effect::Spiral | Effect::Wall | Effect::Chat | Effect::Thought) {
+        if matches!(settings.effect, Effect::Ring | Effect::Halo | Effect::Spiral | Effect::Wall | Effect::Chat | Effect::Thought | Effect::Drama | Effect::Constellation) {
             self.switch("Muncul per kata", settings.word_by_word, |s| s.word_by_word = !s.word_by_word);
         }
         self.rule();
@@ -1275,7 +1279,7 @@ pub(crate) mod tests {
                     if camera && page == 0 {
                         control.draw(&View::default(), &Settings { language, effect: Effect::Wall, ..Default::default() });
                         for (i, effect) in Effect::ALL.iter().enumerate() {
-                            control.draw(&View { recording: i % 2 == 0, sharing: [Sharing::Missing, Sharing::Ready, Sharing::Used][i % 3], ..Default::default() }, &Settings { language, effect: *effect, quality: Quality::ALL[i % 3], backdrop: Backdrop::ALL[i % 4], exposure: i as f32, shadow_color: (i / 2) as f32, collage: Collage::ALL[i % 10], filter: Filter::ALL[i], cutout: Cutout::ALL[i % 2], ..Default::default() });
+                            control.draw(&View { recording: i % 2 == 0, sharing: [Sharing::Missing, Sharing::Ready, Sharing::Used][i % 3], ..Default::default() }, &Settings { language, effect: *effect, quality: Quality::ALL[i % 3], backdrop: Backdrop::ALL[i % 4], exposure: i as f32, shadow_color: (i / 2) as f32, collage: Collage::ALL[i % 10], filter: Filter::ALL[i % Filter::ALL.len()], cutout: Cutout::ALL[i % 2], ..Default::default() });
                         }
                     }
                     for state in [CameraState::Opening, CameraState::Live, CameraState::Missing, CameraState::Denied, CameraState::Busy] {
@@ -1287,7 +1291,7 @@ pub(crate) mod tests {
         };
         // Nama diri dan istilah yang memang sama di kedua bahasa
         let same = ["Zen Maru", "Zen Kaku", "Shippori", "Segoe UI", "Georgia", "Font", "Normal", "Floating", "Cinematic", "Compact", "Utakaze", "Camera", "Halo", "Spiral", "Atom", "Tornado", "Bubble chat", "Filter", "Pastel", "Film", "Noir", "Polaroid", "Scrapbook", "Mint", "Color grading", "Headphone", "HD", "Full HD", "Sakura",
-            "Lavender", "Aurora", "Splash", "Neon", "Domino", "Puzzle", "Matcha", "Mint", "Retro", "Music edit", "Hype", "Error 404", "Glitch", "Zoom", "Shake", "Spotify", "YouTube Music", "Indonesia", "English", "Love"];
+            "Lavender", "Aurora", "Splash", "Neon", "Domino", "Puzzle", "Matcha", "Mint", "Retro", "Music edit", "Hype", "Error 404", "Glitch", "Zoom", "Shake", "Spotify", "YouTube Music", "Indonesia", "English", "Love", "Drama"];
         let (indonesian, english) = (draw_all(Language::Indonesia), draw_all(Language::English));
         crate::language::set(Language::Indonesia);
         for text in english {

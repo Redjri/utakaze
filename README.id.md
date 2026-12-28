@@ -79,7 +79,7 @@ Lirik yang sama, tetapi tampil di gambar webcam Anda. `Utakaze-Camera.exe` adala
 ![Halaman Kamera di pengaturan Utakaze Camera](docs/images/kamera-id.png)
 
 - **Mengenali orang** di gambar, lalu menata liriknya: **di sekitar**, **di belakang**, atau **di depan** Anda
-- **Tiga belas efek kamera** yang bergerak mengikuti Anda, dengan kata yang muncul saat dinyanyikan:
+- **Tujuh belas efek kamera** yang bergerak mengikuti Anda, dengan kata yang muncul saat dinyanyikan:
   - **Cincin:** lirik mengelilingi badan, lewat di depan lalu di belakang Anda
   - **Halo:** lingkaran kecil di atas kepala
   - **Spiral:** pita lirik melilit dari bawah ke atas
@@ -93,6 +93,10 @@ Lirik yang sama, tetapi tampil di gambar webcam Anda. `Utakaze-Camera.exe` adala
   - **Awan pikiran:** lirik muncul di awan di dekat kepala, seperti sedang dibayangkan
   - **Hujan kata:** kata jatuh, lalu mendarat di kepala dan bahu
   - **Sayap:** kata menjadi sayap di belakang Anda yang mengepak mengikuti beat
+  - **Drama:** judul besar seperti film lawas, dengan sorot lampu dan kelopak bunga
+  - **Pita peringatan:** lirik berjalan di pita yang melintang di depan dan belakang Anda
+  - **Ikatan balon:** setiap kata menjadi balon yang talinya Anda pegang
+  - **Rasi bintang:** kata menjadi bintang yang tersambung di atas kepala
 - **Foto dan video** seperti kamera biasa, dengan hitung mundur 3 atau 10 detik. Videonya MP4 lengkap dengan lagunya, dan suara mikrofon kalau Anda mau
 - **Bingkai, stiker, dan kolase.** Dua belas bingkai, enam susunan stiker, dan photobooth yang mengambil sampai sembilan foto lalu menyatukannya
 - **Editor foto dan video.** Pilih **Edit foto dan video** di halaman Kamera. Editornya terbuka di browser, dan berkas Anda tetap di komputer
@@ -248,7 +252,7 @@ Cara menerbitkan versi baru:
 
 1. Naikkan `version` di `Cargo.toml`, lalu susun semua aplikasinya.
 2. Push kodenya. Versi iPhone langsung diperbarui dari `docs/camera/`.
-3. Buat release dengan tag `v` dan nomor versinya, misalnya `v0.22.0`, lalu lampirkan berkas dengan nama persis ini: `Utakaze.exe`, `Utakaze-Camera.exe`, dan `Utakaze-Camera.apk`. Aplikasi yang sudah terpasang akan menemukannya dalam beberapa jam.
+3. Buat release dengan tag `v` dan nomor versinya, misalnya `v0.23.0`, lalu lampirkan berkas dengan nama persis ini: `Utakaze.exe`, `Utakaze-Camera.exe`, dan `Utakaze-Camera.apk`. Aplikasi yang sudah terpasang akan menemukannya dalam beberapa jam.
 
 Semua kode di luar `src/win/` tidak bergantung pada Windows, jadi bisa diuji tanpa membuka jendela:
 

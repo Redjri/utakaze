@@ -215,6 +215,15 @@ impl Canvas {
         }
     }
 
+    /// Sama, tetapi hurufnya tanpa garis luar gelap. Untuk tulisan di atas warna polos.
+    pub fn draw_plain(&mut self, draws: &[Draw]) {
+        for draw in draws.iter().filter(|d| d.alpha > 0.004 && d.sprite.width > 0) {
+            let (s, strength) = (draw.sprite, (draw.alpha.clamp(0.0, 1.0) * 257.0) as u32);
+            let mask = if s.fill.is_empty() { &s.soft } else { &s.fill };
+            self.paint(draw, 0.0, draw.color, s.inside, |u, v| sample(mask, s.width, u, v) * strength >> 8);
+        }
+    }
+
     /// Kotak dengan sudut membulat.
     pub fn rounded(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, color: Color, alpha: f32) {
         let within = |from: f32, to: f32, start: i32, length: usize| {

@@ -6,14 +6,12 @@ const $ = id => document.getElementById(id);
 const make = (tag, values = {}, parent) => { const made = Object.assign(document.createElement(tag), values); parent?.append(made); return made; };
 
 /** Yang baru di versi ini. Tampil sekali sesudah aplikasinya diperbarui. */
-const NEWS = '0.22.0';
+const NEWS = '0.23.0';
 const news = () => [
-  [t('Menu awal', 'A main menu'), t('Kamera baru menyala saat Anda membukanya.', 'The camera only turns on when you open it.')],
-  [t('Lirik bisa dipindahkan', 'Lyrics you can move'), t('Di Edit, geser liriknya ke mana saja, putar, dan ubah ukurannya.', 'In Edit, drag the lyrics anywhere, turn them, and resize them.')],
-  [t('Editor yang lebih lega', 'A roomier editor'), t('Fotonya selalu tampil utuh, tegak maupun mendatar.', 'Your photo is always fully visible, portrait or landscape.')],
-  [t('Aksesori bebek dan love', 'Duck and love accessories'), t('Ada di Aksesori, bagian Setelan.', 'Find them in Wear, under Outfits.')],
-  [t('Zoom kamera', 'Camera zoom'), t('Cubit gambarnya, atau ketuk tombol 1x.', 'Pinch the picture, or tap the 1x button.')],
-  ...phone ? [[t('Di atas aplikasi lain', 'On top of other apps'), t('Kecilkan kameranya menjadi jendela kecil.', 'Shrink the camera into a small window.')]] : [],
+  [t('Efek Drama', 'Drama effect'), t('Judul besar seperti film lawas, dengan sorot lampu dan kelopak bunga.', 'Big titles like an old movie, with spotlights and flower petals.')],
+  [t('Efek Pita peringatan', 'Caution tape effect'), t('Lirik berjalan di pita yang melintang di depan dan belakang Anda.', 'Lyrics run along tapes in front of you and behind you.')],
+  [t('Efek Ikatan balon', 'Balloon bunch effect'), t('Setiap kata menjadi balon yang talinya Anda pegang.', 'Every word becomes a balloon on a string you hold.')],
+  [t('Efek Rasi bintang', 'Constellation effect'), t('Kata menjadi bintang yang tersambung di atas kepala.', 'Words become stars that connect above your head.')],
 ];
 
 let home = false;

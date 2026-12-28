@@ -511,7 +511,7 @@ mod tests {
             assert!(back > 100 || matches!(effect, Effect::Chat | Effect::Rain | Effect::Thought), "{effect:?}");
             // Di Hiperruang, sebagian besar kata keluar lewat pinggir sebelum sampai di depan
             if effect != Effect::Warp {
-                assert_eq!(front > 20, !matches!(effect, Effect::Burst | Effect::Wall | Effect::Wings), "{effect:?}");
+                assert_eq!(front > 20, !matches!(effect, Effect::Burst | Effect::Wall | Effect::Wings | Effect::Balloons), "{effect:?}");
             }
         }
     }

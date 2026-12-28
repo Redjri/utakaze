@@ -79,7 +79,7 @@ The same lyrics, shown in your webcam picture. `Utakaze-Camera.exe` is a separat
 ![The Camera page in the Utakaze Camera settings](docs/images/camera-en.png)
 
 - **Finds people** in the picture and arranges the lyrics to fit: **around you**, **behind you** or **in front**
-- **Thirteen camera effects** that move with you, with words appearing as they are sung:
+- **Seventeen camera effects** that move with you, with words appearing as they are sung:
   - **Ring:** the lyrics circle your body, in front of you and then behind you
   - **Halo:** a small circle above your head
   - **Spiral:** a ribbon of lyrics winds upwards around you
@@ -93,6 +93,10 @@ The same lyrics, shown in your webcam picture. `Utakaze-Camera.exe` is a separat
   - **Thought cloud:** lyrics appear in a cloud above you, as if you were imagining them
   - **Word rain:** words fall, then land on your head and shoulders
   - **Wings:** words become wings behind you that flap to the beat
+  - **Drama:** big titles like an old movie, with spotlights and flower petals
+  - **Caution tape:** lyrics run along tapes that cross in front of you and behind you
+  - **Balloon bunch:** every word becomes a balloon on a string you hold
+  - **Constellation:** words become stars that connect above your head
 - **Photos and videos** like a normal camera, with a 3 or 10 second countdown. Videos are MP4 with the song, and your microphone if you want it
 - **Frames, stickers and collages.** Twelve frames, six sticker sets, and a photo booth that takes up to nine photos and joins them into one picture
 - **Photo and video editor.** Choose **Edit photos and videos** on the Camera page. It opens in your browser, and your files stay on your computer
@@ -248,7 +252,7 @@ To publish a new version:
 
 1. Raise `version` in `Cargo.toml` and build all the apps.
 2. Push the code. The iPhone version is updated from `docs/camera/` by itself.
-3. Create a release with the tag `v` and the version, for example `v0.22.0`, and attach these files with exactly these names: `Utakaze.exe`, `Utakaze-Camera.exe` and `Utakaze-Camera.apk`. The installed apps pick it up within a few hours.
+3. Create a release with the tag `v` and the version, for example `v0.23.0`, and attach these files with exactly these names: `Utakaze.exe`, `Utakaze-Camera.exe` and `Utakaze-Camera.apk`. The installed apps pick it up within a few hours.
 
 Everything outside `src/win/` is independent of Windows, so it can be tested without opening a window:
 

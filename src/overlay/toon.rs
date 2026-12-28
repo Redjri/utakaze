@@ -4,11 +4,11 @@ use crate::text::Sprite;
 use resvg::tiny_skia::{Path, PathBuilder};
 use std::f32::consts::TAU;
 
-const INK: Color = Color(28, 26, 44);
-const WHITE: Color = Color(255, 255, 255);
+pub(super) const INK: Color = Color(28, 26, 44);
+pub(super) const WHITE: Color = Color(255, 255, 255);
 
 /// Terang atau gelapnya sebuah warna (0-255).
-fn light(color: Color) -> u32 {
+pub(super) fn light(color: Color) -> u32 {
     (color.0 as u32 * 77 + color.1 as u32 * 150 + color.2 as u32 * 29) >> 8
 }
 
@@ -55,7 +55,7 @@ pub(crate) struct Prop {
 }
 
 /// Sprite yang digambar di lapis paling bawah, jadi tidak pernah menutupi kata di sebelahnya.
-fn flat(path: Option<Path>, size: f32) -> Sprite {
+pub(super) fn flat(path: Option<Path>, size: f32) -> Sprite {
     let sprite = Sprite::shape(path, size);
     Sprite { soft: sprite.fill, fill: Vec::new(), shade: Vec::new(), ..sprite }
 }

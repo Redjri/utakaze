@@ -8,6 +8,7 @@ mod lines;
 mod liquid;
 mod playful;
 mod scatter;
+mod scenes;
 mod single;
 mod toon;
 mod water;
@@ -347,6 +348,7 @@ pub struct Overlay {
     scatter: scatter::Scatter,
     around: around::Around,
     playful: playful::Playful,
+    scenes: scenes::Scenes,
     single: single::Single,
     lines: lines::LinesView,
     intro: intro::Intro,
@@ -366,6 +368,7 @@ impl Default for Overlay {
             scatter: Default::default(),
             around: Default::default(),
             playful: Default::default(),
+            scenes: Default::default(),
             single: Default::default(),
             lines: Default::default(),
             intro: Default::default(),
@@ -389,6 +392,7 @@ impl Overlay {
         self.scatter = Default::default();
         self.around = Default::default();
         self.playful = Default::default();
+        self.scenes = Default::default();
         self.single = Default::default();
         self.lines.clear();
         self.decor.clear();
@@ -462,6 +466,8 @@ impl Overlay {
         let intro = self.intro.draw(frame, show_intro, &camera, &mut self.fonts, &mut self.canvas, sink);
         if matches!(frame.settings.effect, Effect::Chat | Effect::Rain | Effect::Wings | Effect::Thought) {
             self.playful.draw(frame, &self.song, &camera, &mut self.fonts, &mut self.canvas, sink);
+        } else if matches!(frame.settings.effect, Effect::Drama | Effect::Tape | Effect::Balloons | Effect::Constellation) {
+            self.scenes.draw(frame, &self.song, &camera, &mut self.fonts, &mut self.canvas, sink);
         } else if frame.settings.effect != Effect::Off {
             self.around.draw(frame, &self.song, &camera, &mut self.fonts, &mut self.canvas, sink);
         } else if mode == Mode::Scatter {

@@ -31,11 +31,22 @@ struct Message {
 }
 
 /// Baris yang sedang atau sebentar lagi dinyanyikan.
-fn current_line(frame: &Frame, song: &Song) -> Option<usize> {
+pub(super) fn current_line(frame: &Frame, song: &Song) -> Option<usize> {
     song.lines.iter().enumerate().rev().find(|(i, line)| {
         let before = i.checked_sub(1).and_then(|i| song.lines[i].words.last()).map_or(line.time - 2.0, |word| word.time);
         line.time - ((line.time - before) * 0.55).clamp(0.1, 1.3) <= frame.position && line.words.iter().any(|word| !word.text.trim().is_empty())
     }).map(|(i, _)| i).filter(|i| frame.position < song.lines[*i].words.last().map_or(0.0, |word| word.time) + 7.0)
+}
+
+/// Kata-kata yang baru saja dinyanyikan: (nomor, kata, terakhir di barisnya).
+pub(super) fn fresh<'a>(sung: &mut Option<usize>, frame: &Frame, song: &'a Song) -> Vec<(usize, &'a crate::lyrics::Word, bool)> {
+    let words = || song.lines.iter().flat_map(|line| line.words.iter().enumerate().map(move |(i, word)| (word, i + 1 == line.words.len()))).enumerate();
+    let count = words().take_while(|(_, (word, _))| word.time <= frame.position + motion::HIGHLIGHT_LEAD).count();
+    let before = sung.replace(count).unwrap_or(count);
+    if count <= before || count - before > 4 {
+        return Vec::new(); // Tidak ada yang baru, atau lagunya dilompati
+    }
+    words().take(count).skip(before).filter(|(_, (word, _))| !word.text.trim().is_empty()).map(|(i, (word, last))| (i, word, last)).collect()
 }
 
 impl Message {
@@ -98,17 +109,6 @@ impl Playful {
             Effect::Rain => self.rain(&body, frame, song, camera, fonts, canvas, sink),
             _ => self.fly(&body, frame, song, camera, fonts, canvas, sink),
         }
-    }
-
-    /// Kata-kata yang baru saja dinyanyikan: (nomor, kata, terakhir di barisnya).
-    fn fresh<'a>(&mut self, frame: &Frame, song: &'a Song) -> Vec<(usize, &'a crate::lyrics::Word, bool)> {
-        let words = || song.lines.iter().flat_map(|line| line.words.iter().enumerate().map(move |(i, word)| (word, i + 1 == line.words.len()))).enumerate();
-        let count = words().take_while(|(_, (word, _))| word.time <= frame.position + motion::HIGHLIGHT_LEAD).count();
-        let before = self.sung.replace(count).unwrap_or(count);
-        if count <= before || count - before > 4 {
-            return Vec::new(); // Tidak ada yang baru, atau lagunya dilompati
-        }
-        words().take(count).skip(before).filter(|(_, (word, _))| !word.text.trim().is_empty()).map(|(i, (word, last))| (i, word, last)).collect()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -351,7 +351,7 @@ impl Playful {
             // Naik dan turun perlahan, supaya kata di atasnya tidak terlempar
             *top += (new - *top) * (1.0 - (-frame.delta / 0.09).exp());
         }
-        for (key, word, _) in self.fresh(frame, song) {
+        for (key, word, _) in fresh(&mut self.sung, frame, song) {
             let style = style_of(frame.settings, key);
             let view = WordView::build(fonts, &word.text, word.time, Animation::Fade, frame.settings, size, motion::moves_letters(style));
             let reach = (body.width * w * 0.55).max(w * 0.14);
@@ -408,7 +408,7 @@ impl Playful {
         const LIFE: f64 = 10.0;
         let (w, h) = frame.screen;
         let size = frame.scale * frame.settings.font_size * 1.35;
-        for (key, word, last) in self.fresh(frame, song) {
+        for (key, word, last) in fresh(&mut self.sung, frame, song) {
             let style = style_of(frame.settings, key);
             let mut view = WordView::build(fonts, &word.text, word.time, Animation::Fade, frame.settings, size, motion::moves_letters(style));
             view.last = last;
