@@ -6,15 +6,14 @@ const $ = id => document.getElementById(id);
 const make = (tag, values = {}, parent) => { const made = Object.assign(document.createElement(tag), values); parent?.append(made); return made; };
 
 /** Yang baru di versi ini. Tampil sekali sesudah aplikasinya diperbarui. */
-const NEWS = '0.23.0';
+const NEWS = '0.24.0';
 const news = () => [
-  [t('Efek Mode game', 'Game mode effect'), t('Wajah dibidik, bar darah berkurang setiap kata, dan kata menghantam layar.', 'Your face is targeted, health drops with every word, and words slam into the screen.')],
-  [t('Efek Papan neon', 'Neon sign effect'), t('Lampu neon di dinding belakang yang menyala kata demi kata.', 'Neon lights on the wall behind you that turn on word by word.')],
-  [t('Efek Gema', 'Echo effect'), t('Kata besar yang garis luarnya menggema di belakang Anda.', 'Big words whose outlines echo behind you.')],
-  [t('Efek Drama', 'Drama effect'), t('Judul besar seperti film lawas, dengan sorot lampu dan kelopak bunga.', 'Big titles like an old movie, with spotlights and flower petals.')],
-  [t('Efek Pita peringatan', 'Caution tape effect'), t('Lirik berjalan di pita yang melintang di depan dan belakang Anda.', 'Lyrics run along tapes in front of you and behind you.')],
-  [t('Efek Ikatan balon', 'Balloon bunch effect'), t('Setiap kata menjadi balon yang talinya Anda pegang.', 'Every word becomes a balloon on a string you hold.')],
-  [t('Efek Rasi bintang', 'Constellation effect'), t('Kata menjadi bintang yang tersambung di atas kepala.', 'Words become stars that connect above your head.')],
+  [t('Koleksi lagu', 'Song library'), t('Simpan berkas musik Anda sendiri di Utakaze dan putar tanpa internet, lengkap dengan liriknya.', 'Keep your own music files in Utakaze and play them without internet, lyrics included.')],
+  [t('Playlist dari Spotify', 'Playlists from Spotify'), t('Daftar lagunya bisa dipindahkan, lalu cocok sendiri dengan berkas musik yang Anda punya. Caranya ada di Koleksi.', 'The song list can move over, and it matches the music files you own by itself. The Library shows how.')],
+  [t('Lirik buatan sendiri', 'Your own lyrics'), t('Pasang berkas .lrc, atau tempel teksnya lalu ketuk mengikuti lagu.', 'Add an .lrc file, or paste the text and tap along with the song.')],
+  ['Romaji', t('Cara baca lirik Jepang tampil kecil di bawahnya. Nyalakan di bagian Lirik.', 'How to read Japanese lyrics, shown small below them. Turn it on under Lyrics.')],
+  [t('Geser waktu per lagu', 'Timing for each song'), t('Lirik yang meleset cukup digeser sekali, dan diingat untuk lagu itu.', 'Shift lyrics that are off once, and it is remembered for that song.')],
+  [t('Setelan favorit', 'Favorite looks'), t('Simpan filter, warna, dan aksesori dengan nama sendiri, lalu ganti dengan satu ketukan.', 'Save filters, colors and accessories under your own name, then switch with one tap.')],
 ];
 
 let home = false;
@@ -59,6 +58,7 @@ function scene() {
   return `<svg class="scene" viewBox="0 0 400 400" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${grass}</svg>`;
 }
 const ICONS = {
+  music: 'M9 17.500V6l10-2v11.500M9 17.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 15.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0z',
   camera: 'M4 8h3.500l1.500-2.500h6L16.500 8H20v11H4zM12 16.700a3.400 3.400 0 1 0 0-6.800 3.400 3.400 0 0 0 0 6.800z',
   edit: 'M4 5h16v14H4zM4 15.500l4.500-4.500 4 4 2.500-2.500 5 5M15.500 9h.01',
 };
@@ -76,6 +76,7 @@ export function drawHome() {
   const big = (name, title, text, work) => { const button = make('button', { className: 'big ' + name, innerHTML: icon(name), onclick: work }, low); const words = make('span', {}, button); make('b', { textContent: title }, words); make('small', { textContent: text }, words); };
   big('camera', t('Kamera', 'Camera'), t('Ambil foto atau rekam video', 'Take photos or record video'), () => { hideHome(); openCamera(); });
   big('edit', 'Edit', t('Pilih foto atau video dari galeri', 'Choose photos or a video from your gallery'), () => { startEdit(); pickFiles(0); });
+  big('music', t('Lagu', 'Songs'), t('Putar lagu sendiri tanpa internet', 'Play your own songs offline'), () => select('library'));
   const row = make('nav', {}, low);
   for (const [name, text] of [['guide', t('Panduan', 'Guide')], ['news', t('Yang baru', "What's new")], ['more', t('Pengaturan', 'Settings')]]) make('button', { textContent: text, onclick: () => select(name) }, row);
   drawNews();
@@ -139,7 +140,8 @@ function drawTour() {
 const guide = () => [
   [t('Mengambil foto dan video', 'Taking photos and videos'), t('Buka Kamera, pilih Foto atau Video di bawah, lalu tekan tombol besar. Tombol jam di kanan atas untuk hitung mundur.', 'Open Camera, choose Photo or Video at the bottom, then press the big button. The clock button at the top right sets a countdown.')],
   [t('Memunculkan lirik', 'Showing lyrics'), phone ? t('Ketuk nama lagu di atas dan izinkan akses musik. Sesudah itu putar lagu di Spotify atau YouTube Music, dan liriknya muncul sendiri.', 'Tap the song name at the top and allow music access. Then play a song on Spotify or YouTube Music, and the lyrics appear by themselves.') : t('Ketuk nama lagu di atas, cari judulnya, putar lagunya, lalu ketuk baris yang sedang dinyanyikan.', 'Tap the song name at the top, find the title, play the song, then tap the line being sung.')],
-  [t('Lirik tidak muncul atau meleset', 'Lyrics are missing or off'), t('Tidak semua lagu punya lirik di LRCLIB. Kalau waktunya meleset, atur Geser waktu di bagian Lirik.', 'Not every song has lyrics on LRCLIB. If the timing is off, adjust Shift timing under Lyrics.')],
+  [t('Lirik tidak muncul atau meleset', 'Lyrics are missing or off'), t('Tidak semua lagu punya lirik di LRCLIB. Ketuk nama lagunya untuk menggeser waktu, memasang berkas .lrc, atau menempel liriknya sendiri.', 'Not every song has lyrics on LRCLIB. Tap the song name to shift the timing, add an .lrc file, or paste the lyrics yourself.')],
+  [t('Memutar lagu sendiri', 'Playing your own songs'), t('Buka Lagu di menu utama, lalu tambahkan berkas musik atau playlist. Lagunya disalin ke Utakaze dan bisa diputar tanpa internet.', 'Open Songs in the main menu, then add music files or playlists. They are copied into Utakaze and play without internet.')],
   [t('Zoom, filter, dan gambar asli', 'Zoom, filters, and the original'), t('Cubit untuk zoom, geser untuk mengganti filter, dan tahan gambarnya untuk melihat aslinya.', 'Pinch to zoom, swipe to change the filter, and hold the picture to see the original.')],
   [t('Mengedit foto dan video', 'Editing photos and videos'), t('Buka Edit dan pilih dari galeri. Pilih beberapa foto sekaligus untuk membuat kolase. Durasi video dipotong di bagian Potong.', 'Open Edit and choose from your gallery. Choose several photos at once to make a collage. Trim videos under Crop.')],
   [t('Memindahkan lirik di Edit', 'Moving lyrics in Edit'), t('Pilih lagu dan barisnya di bagian Lirik. Geser liriknya di gambar, cubit untuk ukurannya, atau tarik pojok kotaknya untuk memutar. Tanda silang menghapusnya.', 'Choose the song and line under Lyrics. Drag the lyrics on the picture, pinch to resize, or pull the corner of the box to turn them. The cross removes them.')],
@@ -147,7 +149,7 @@ const guide = () => [
   ...phone ? [[t('Tampil di atas aplikasi lain', 'Showing on top of other apps'), t('Tekan tombol jendela di kanan atas kamera. Gambarnya mengecil dan tetap terlihat saat Anda membuka aplikasi lain.', 'Press the window button at the top right of the camera. The picture shrinks and stays visible while you use other apps.')]] : [],
   [t('Dipakai di Discord, Zoom, atau WhatsApp', 'Using it in Discord, Zoom or WhatsApp'), t('HP tidak mengizinkan aplikasi ini menjadi kamera untuk aplikasi lain. Pakai berbagi layar di panggilannya, atau pakai Utakaze Camera di komputer.', 'Phones do not let this app act as a camera for other apps. Share your screen in the call, or use Utakaze Camera on a computer.')],
   [t('Tempat hasilnya disimpan', 'Where your files are saved'), phone ? t('Di Galeri, folder DCIM/Utakaze.', 'In your gallery, in the DCIM/Utakaze folder.') : t('Tekan Simpan, lalu pilih Simpan Gambar atau Simpan Video.', 'Press Save, then choose Save Image or Save Video.')],
-  [t('Privasi', 'Privacy'), t('Foto, video, dan wajah hanya diolah di HP ini. Yang dikirim ke LRCLIB hanya info lagunya, untuk mencari lirik.', 'Photos, videos and faces are only processed on this phone. Only the song details are sent to LRCLIB, to find the lyrics.')],
+  [t('Privasi', 'Privacy'), t('Foto, video, wajah, dan berkas lagu hanya diolah di HP ini. Yang dikirim ke LRCLIB hanya info lagunya, untuk mencari lirik.', 'Photos, videos, faces and song files are only processed on this phone. Only the song details are sent to LRCLIB, to find the lyrics.')],
 ];
 
 export const homePages = ({ add, title, about }) => ({

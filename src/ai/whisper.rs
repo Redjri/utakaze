@@ -81,6 +81,8 @@ pub struct Heard {
     /// Sampai detik ke berapa suaranya sudah dipahami. Sisanya didengar lagi bersama potongan berikutnya.
     pub used: f64,
     pub language: usize,
+    /// Kemungkinan setiap bahasa, urut seperti `LANGUAGES`. Kosong kalau tidak ada suara.
+    pub chances: Vec<f32>,
 }
 
 struct Reader<'a>(&'a [u8]);
@@ -202,7 +204,7 @@ struct Memory {
 /// Token khusus, dihitung dari jumlah kata model multibahasa.
 const END: usize = 50257;
 const START: usize = 50258;
-const LANGUAGES: std::ops::Range<usize> = 50259..50358;
+pub const LANGUAGES: std::ops::Range<usize> = 50259..50358;
 const WRITE: usize = 50359;
 const SILENCE: usize = 50362;
 const PLAIN: usize = 50363;
@@ -471,21 +473,22 @@ impl Whisper {
     }
 
     /// Mendengarkan satu potongan suara, paling lama 30 detik. `last` = tidak ada suara lagi sesudahnya.
-    pub fn hear(&self, sound: &[f32], language: Option<usize>, last: bool) -> Heard {
+    pub fn hear(&self, sound: &[f32], choose: impl FnOnce(&[f32]) -> usize, last: bool) -> Heard {
         let sound = &sound[..sound.len().min(WINDOW)];
         let length = sound.len() as f64 / RATE as f64;
-        let nothing = |language| Heard { pieces: Vec::new(), used: length, language };
+        let nothing = |language, chances| Heard { pieces: Vec::new(), used: length, language, chances };
         let loud = sound.iter().fold(0f32, |most, v| most.max(v.abs()));
         if loud < 0.002 || length < 0.5 {
-            return nothing(language.unwrap_or(LANGUAGES.start));
+            return nothing(LANGUAGES.start, Vec::new());
         }
         let mut cross = self.remember(&self.listen(sound));
         let mut memory = self.fresh(std::mem::take(&mut cross), false);
         let mut first = self.say(START, &mut memory, true);
-        let guess = LANGUAGES.max_by(|a, b| first[*a].total_cmp(&first[*b])).unwrap_or(LANGUAGES.start);
+        let mut chances = first[LANGUAGES].to_vec();
+        softmax(&mut chances);
         softmax(&mut first);
         let silence = first[SILENCE];
-        let language = language.unwrap_or(guess);
+        let language = choose(&chances);
         let mut best: Option<(Vec<usize>, f32)> = None;
         // Kalau hasilnya berputar-putar atau meragukan, dicoba lagi dengan sedikit variasi
         for (attempt, heat) in [0.0f32, 0.3, 0.6].into_iter().enumerate() {
@@ -500,9 +503,14 @@ impl Whisper {
                 break;
             }
         }
-        let Some((tokens, _)) = best.filter(|(_, sure)| *sure > -1.35 && (silence < 0.6 || *sure > -0.6)) else { return nothing(language) };
+        let Some((tokens, _)) = best.filter(|(_, sure)| *sure > -1.35 && (silence < 0.6 || *sure > -0.6)) else {
+            // Nyanyian yang baru mulai di tengah potongan sering terlewat, jadi majunya sedikit saja
+            return Heard { used: if last || length < 20.0 { length } else { 12.0 }, ..nothing(language, chances) };
+        };
         let cross = std::mem::take(&mut memory.cross);
         let mut pieces = self.cut(&tokens, length);
+        // Beberapa kata dalam waktu hampir nol berarti modelnya hanya mengarang
+        pieces.retain(|(start, end, words)| words.len() < 4 || end.is_none_or(|end| end - start > 0.25));
         // Baris terakhir mungkin terpotong, jadi didengar lagi bersama potongan berikutnya
         let mut used = length;
         if !last && length > 20.0 {
@@ -515,7 +523,7 @@ impl Whisper {
         }
         let spoken: Vec<usize> = pieces.iter().flat_map(|piece| piece.2.iter().copied()).collect();
         if spoken.is_empty() {
-            return Heard { pieces: Vec::new(), used, language };
+            return Heard { pieces: Vec::new(), used: if last || length < 20.0 { length } else { 12.0 }, language, chances };
         }
         let starts = self.align(&spoken, cross, language, length);
         let mut at = 0;
@@ -531,7 +539,7 @@ impl Whisper {
             let times = if text.len() == bytes.len() { text.char_indices().map(|(i, _)| when[i]).collect() } else { vec![start; text.chars().count()] };
             (!text.trim().is_empty()).then(|| Piece { text, start, end: end.unwrap_or(length), times })
         }).collect();
-        Heard { pieces, used, language }
+        Heard { pieces, used, language, chances }
     }
 
     /// Menulis kata demi kata sampai selesai. Hasilnya tokennya, dan rata-rata keyakinannya.
@@ -669,9 +677,8 @@ impl Whisper {
 /// Model kadang terjebak mengulang hal yang sama. Lagu juga mengulang, tetapi tidak sebanyak itu.
 fn is_looping(tokens: &[usize]) -> bool {
     let words: Vec<usize> = tokens.iter().copied().filter(|t| *t < TIME).collect();
-    if words.len() < 48 {
-        return false;
-    }
-    let recent = &words[words.len() - 48..];
-    (1..=8).any(|step| recent.iter().zip(&recent[step..]).all(|(a, b)| a == b))
+    (1..=24).any(|step| {
+        let size = (step * 5).max(48);
+        words.len() >= size && { let recent = &words[words.len() - size..]; recent.iter().zip(&recent[step..]).all(|(a, b)| a == b) }
+    })
 }

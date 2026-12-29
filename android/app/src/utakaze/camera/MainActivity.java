@@ -78,7 +78,11 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> answer, FileChooserParams params) {
-                pick(answer, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                boolean photos = false;
+                for (String kind : params.getAcceptTypes()) {
+                    photos |= kind.startsWith("image");
+                }
+                pick(answer, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE, photos);
                 return true;
             }
 
@@ -190,16 +194,18 @@ public class MainActivity extends Activity {
         super.startActivityForResult(intent.addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION), code, options);
     }
 
-    /** Membuka galeri untuk mode edit. Aplikasi hanya bisa membaca foto dan video yang dipilih. */
-    private void pick(ValueCallback<Uri[]> answer, boolean many) {
+    /** Membuka galeri untuk mode edit, atau pemilih berkas untuk lagu. Hanya yang dipilih yang bisa dibaca. */
+    private void pick(ValueCallback<Uri[]> answer, boolean many, boolean photos) {
         if (picking != null) {
             picking.onReceiveValue(null);
         }
         picking = answer;
-        Intent files = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-            .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many);
+        Intent files = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many);
+        if (photos) {
+            files.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"});
+        }
         try {
-            if (Build.VERSION.SDK_INT >= 33) {
+            if (photos && Build.VERSION.SDK_INT >= 33) {
                 // Pemilih foto bawaan Android 13 ke atas
                 Intent gallery = new Intent("android.provider.action.PICK_IMAGES");
                 if (many) {
@@ -275,7 +281,12 @@ public class MainActivity extends Activity {
             @Override
             public void onReceiveValue(String handled) {
                 if (!"true".equals(handled)) {
-                    finish();
+                    // Lagu dari koleksi tetap berjalan di belakang
+                    if (Player.isOn()) {
+                        moveTaskToBack(true);
+                    } else {
+                        finish();
+                    }
                 }
             }
         });
@@ -286,7 +297,7 @@ public class MainActivity extends Activity {
         super.onPause();
         // Jendela izin juga menjeda aplikasi. Kameranya jangan ditutup, karena justru sedang diminta.
         // Jendela kecil di atas aplikasi lain juga tetap berjalan.
-        if (waiting == null && !isFloating()) {
+        if (waiting == null && !isFloating() && !Player.isOn()) {
             web.onPause();
         }
     }
@@ -294,7 +305,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
-        web.onPause();
+        if (!Player.isOn()) {
+            web.onPause();
+        }
     }
 
     @Override
@@ -308,6 +321,7 @@ public class MainActivity extends Activity {
         if (now == this) {
             now = null;
         }
+        Player.close(this);
         web.destroy();
         super.onDestroy();
     }

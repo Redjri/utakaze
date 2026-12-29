@@ -1,4 +1,8 @@
 // Penghubung ke inti Rust (utakaze.wasm). Data ditulis ke memorinya, lalu hasilnya dibaca.
+/** Penyimpanan kecil di HP, untuk pengaturan. */
+export const read = (key, other) => { try { return JSON.parse(localStorage.getItem(key)) ?? other; } catch { return other; } };
+export const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* penyimpanannya penuh atau dimatikan */ } };
+
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 
 export async function load() {
@@ -47,5 +51,21 @@ export class Core {
   demoSong() { return this.hear(this.raw.demo_song()); }
   music(playing) { this.raw.music(playing ? this.say(playing) : 0, Date.now()); }
   person(numbers) { this.raw.person(this.put(new Uint8Array(numbers.buffer, numbers.byteOffset, numbers.byteLength))); }
+  /** Judul dan panjang lagu. Cukup awal dan akhir berkasnya yang dibaca. */
+  async tags(file) {
+    const most = 3 << 20, name = encoder.encode(file.name), cut = Math.max(most, file.size - most);
+    const [head, tail] = await Promise.all([file.slice(0, most), file.slice(cut)].map(part => part.arrayBuffer()));
+    const all = new Uint8Array(name.length + head.byteLength + tail.byteLength);
+    all.set(name);
+    all.set(new Uint8Array(head), name.length);
+    all.set(new Uint8Array(tail), name.length + head.byteLength);
+    return this.hear(this.raw.read_tags(this.put(all), name.length, head.byteLength, file.size));
+  }
+  lists(name, text) { return this.hear(this.raw.read_lists(this.say([name, text]))); }
+  openList(library, list) { return this.hear(this.raw.open_list(this.say([library, list]))); }
+  nameSong(title, artist) { return this.hear(this.raw.name_song(this.say([title, artist]))); }
+  timed(text, duration) { return this.hear(this.raw.read_lyrics(this.say([text, duration]))); }
+  book(bytes) { this.put(bytes); this.raw.reading_book(); }
+
   font(kind, bytes) { this.put(bytes); this.raw.font(kind); }
 }

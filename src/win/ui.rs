@@ -1,11 +1,12 @@
 //! Thread utama: jendela kontrol, ikon di dekat jam, dan shortcut keyboard.
-use super::{album, update, crash, core::{self, Message, Shared}, screen, wide, App as Kind, Mailbox, Window};
+use super::{album, songs, update, crash, core::{self, Message, Shared}, screen, wide, App as Kind, Mailbox, Window};
 use crate::{
     art::Emblem,
-    control::{Command, Control, Outcome, View, HEIGHT, WIDTH},
+    control::{Command, Control, Field, Outcome, View, HEIGHT, WIDTH},
     language::t,
     text,
-    settings::{Color, Font, Language, Settings, SettingsStore, Theme},
+    settings::{Color, Favorite, Font, Language, Settings, SettingsStore, Theme},
+    shelf::{Shelf, Tap},
 };
 use std::{cell::RefCell, os::windows::ffi::OsStrExt, path::PathBuf, sync::{Arc, Mutex}, time::Instant};
 use windows::{
@@ -30,6 +31,8 @@ pub const OPEN: u32 = WM_APP + 2;
 const TRAY: u32 = WM_APP + 3;
 /// Kabar baru tentang pembaruan aplikasi.
 pub const UPDATED: u32 = WM_APP + 4;
+/// Berkas musik selesai dibaca.
+pub const LOADED: u32 = WM_APP + 5;
 const CONTROL_CLASS: PCWSTR = w!("UtakazeControl");
 const TICK: usize = 1;
 const SAVE: usize = 2;
@@ -44,6 +47,11 @@ enum Later {
     TrayMenu,
     AddFont,
     AddShortcut,
+    AddSongs,
+    AddFolder,
+    ImportPlaylist,
+    ChooseLyrics,
+    PasteLyrics,
 }
 
 struct App {
@@ -52,6 +60,12 @@ struct App {
     control: Option<(HWND, Control)>,
     settings: Settings,
     store: SettingsStore,
+    /// Koleksi lagu, favorit, dan geseran per lagu, bersama dengan aplikasi satunya.
+    shelf: Shelf,
+    /// Lagu yang geserannya sedang ada di `settings`.
+    key: String,
+    /// Kabar terakhir di halaman Koleksi.
+    news: String,
     view: View,
     view_at: Instant,
     second: i64,
@@ -209,38 +223,23 @@ pub unsafe fn run(kind: Kind) {
     }
     crate::language::set(settings.language);
     apply_font(&settings);
+    // Sisa fitur di 0.23.0 yang sudah dihapus: modelnya sampai 190 MB dan tidak dipakai lagi
+    let unused = data.with_file_name("Utakaze AI");
+    for name in ["ggml-base-q5_1.bin", "ggml-small-q5_1.bin", "model.part"] {
+        let _ = std::fs::remove_file(unused.join(name));
+    }
+    let _ = std::fs::remove_dir_all(unused.join("lyrics"));
+    let _ = std::fs::remove_dir(unused);
     let (mailbox, receiver) = Mailbox::new();
     let shared = Arc::new(Mutex::new(Shared::default()));
-    let overlay = core::spawn(receiver, mailbox.clone(), shared.clone(), Window(main.0 as isize), settings.clone(), data.join("lyrics-cache"), kind.parts);
-    // Hanya di versi uji: lagu tiruan dari berkas WAV 16 kHz, diputar dua kali
-    #[cfg(feature = "photo")]
-    if let Some(file) = std::env::var_os("UTAKAZE_SONG") {
-        let mailbox = mailbox.clone();
-        std::thread::spawn(move || {
-            let sound: Vec<f32> = std::fs::read(file).unwrap()[44..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
-            for _ in 0..2 {
-                let start = std::time::Instant::now();
-                let session = crate::music::Session { app: std::env::var("UTAKAZE_APP").unwrap_or("Chrome".into()), title: "Lagu tanpa lirik".into(), artist: "Uji".into(), playing: true, position: 0.0, duration: sound.len() as f64 / 16000.0, updated_at: super::unix_ms() as i64, ..Default::default() };
-                mailbox.send(Message::Sessions(vec![session]));
-                for (n, part) in sound.chunks(4000).enumerate() {
-                    std::thread::sleep(std::time::Duration::from_secs_f64((n + 1) as f64 * 0.25).saturating_sub(start.elapsed()));
-                    mailbox.send(Message::Heard(crate::music::loopback::Heard::Sound(part.to_vec())));
-                }
-            }
-        });
-    }
+    let overlay = core::spawn(receiver, mailbox.clone(), shared.clone(), Window(main.0 as isize), settings.clone(), data.join("lyrics-cache"), data.with_file_name("Utakaze Library"), kind.parts);
     let sessions = mailbox.clone();
-    crate::music::session::watch(move |found| {
-        if cfg!(feature = "photo") && std::env::var_os("UTAKAZE_SONG").is_some() {
-            return;
-        }
-        sessions.send(Message::Sessions(found));
-    });
+    crate::music::session::watch(move |found| sessions.send(Message::Sessions(found)));
 
     update::allow(settings.updates);
     update::watch(kind.file, Window(main.0 as isize));
     APP.set(Some(App {
-        kind, main, control: None, settings, store, view: View::default(), view_at: Instant::now(), second: -1,
+        kind, main, control: None, settings, store, shelf: Shelf::new(data.with_file_name("Utakaze Library")), key: String::new(), news: String::new(), view: View::default(), view_at: Instant::now(), second: -1,
         shared, mailbox: mailbox.clone(), icon: HICON::default(), icon_theme: None, moved_at: None,
     }));
     with_app(|app| {
@@ -271,6 +270,7 @@ impl App {
     /// Setiap perubahan pengaturan melewati sini: dikirim ke overlay dan disimpan.
     fn changed(&mut self) {
         self.settings.clamp();
+        self.shelf.set_shift(&self.key, self.settings.song_shift);
         apply_font(&self.settings);
         update::allow(self.settings.updates);
         self.mailbox.send(Message::Settings(Box::new(self.settings.clone())));
@@ -318,9 +318,200 @@ impl App {
                     unsafe { ShellExecuteW(None, w!("open"), PCWSTR(folder.as_ptr()), None, None, SW_SHOWNORMAL) };
                 }
             }
+            Command::AddSongs => return Some(Later::AddSongs),
+            Command::AddFolder => return Some(Later::AddFolder),
+            Command::ImportPlaylist => return Some(Later::ImportPlaylist),
+            Command::ChooseLyrics => return Some(Later::ChooseLyrics),
+            Command::PasteLyrics => return Some(Later::PasteLyrics),
+            Command::PlayTune(_) | Command::OpenList(_) | Command::RemoveList(_) | Command::RemoveTune(_) | Command::Search | Command::ClearSearch => self.browse(command),
+            Command::SaveFavorite | Command::UseFavorite(_) | Command::UpdateFavorite(_) | Command::RenameFavorite(_) | Command::RemoveFavorite(_) | Command::NameFavorite => self.favorite(command),
+            Command::SyncPlain => {
+                let text = self.view.plain.clone();
+                self.start_taps(&text);
+            }
+            Command::RemoveLyrics => {
+                self.shelf.remove_lyrics(&self.key);
+                self.mailbox.send(Message::LyricsChanged);
+            }
+            Command::TapLine | Command::UndoTap | Command::SaveTaps | Command::CancelTaps => self.tap(command),
             other => self.mailbox.send(Message::Command(other)),
         }
         None
+    }
+
+    // ---------- Koleksi lagu ----------
+
+    /// Menyiapkan isi daftar yang sedang terbuka untuk jendelanya.
+    fn fill_shelf(&mut self) {
+        let Some((_, control)) = &mut self.control else { return };
+        let library = &self.shelf.library;
+        control.list = control.list.filter(|list| *list < library.lists.len());
+        let words = control.search.to_lowercase();
+        control.tunes = library.open(control.list);
+        control.tunes.retain(|tune| words.split_whitespace().all(|word| tune.title.to_lowercase().contains(word) || tune.artist.to_lowercase().contains(word)));
+        control.lists = library.lists.iter().map(|list| (list.name.clone(), list.songs.len())).collect();
+        control.all_songs = library.songs.len();
+        control.news = self.news.clone();
+        control.favorites = self.shelf.memo.favorites.clone();
+    }
+
+    fn browse(&mut self, command: Command) {
+        let Some((_, control)) = &mut self.control else { return };
+        match command {
+            Command::PlayTune(i) if control.tunes.get(i).is_some_and(|tune| !tune.file.is_empty()) => return self.mailbox.send(Message::Play(control.tunes.clone(), i)),
+            Command::PlayTune(_) => return,
+            Command::OpenList(list) => control.list = list,
+            Command::Search => control.typing = Some((Field::Search, control.search.clone())),
+            Command::ClearSearch => (control.search, control.typing) = (String::new(), None),
+            Command::RemoveList(i) => {
+                control.list = None;
+                self.shelf.change_library(|library| if i < library.lists.len() { library.lists.remove(i); });
+            }
+            Command::RemoveTune(i) => {
+                let file = control.tunes.get(i).map_or(String::new(), |tune| tune.file.clone());
+                self.shelf.change_library(|library| library.songs.retain(|song| song.file != file));
+            }
+            _ => {}
+        }
+        self.fill_shelf();
+        self.soften();
+        self.redraw(true);
+    }
+
+    /// Kabar dari thread yang membaca berkas musik.
+    fn loaded(&mut self) {
+        for loaded in songs::take() {
+            let lists = loaded.lists.len();
+            let new = self.shelf.change_library(|library| {
+                loaded.lists.into_iter().rev().for_each(|list| library.add_list(list));
+                library.add(loaded.songs)
+            });
+            self.news = match (loaded.reading, lists, new) {
+                (true, ..) => t("Membaca berkas musiknya...").into(),
+                (_, 0, 0) if loaded.empty => t(if loaded.playlist { "Tidak ada daftar lagu di berkas itu." } else { "Tidak ada berkas musik di sana." }).into(),
+                (_, 0, new) => format!("{new} {}", t("lagu ditambahkan.")),
+                (_, lists, _) => format!("{lists} {}", t("playlist ditambahkan.")),
+            };
+        }
+        self.fill_shelf();
+        self.soften();
+        self.redraw(true);
+    }
+
+    fn favorite(&mut self, command: Command) {
+        let Some((_, control)) = &mut self.control else { return };
+        let settings = &mut self.settings;
+        match command {
+            Command::UseFavorite(i) => {
+                if let Some(favorite) = control.favorites.get(i) {
+                    favorite.apply(settings);
+                    return self.changed();
+                }
+            }
+            Command::SaveFavorite => {
+                let count = control.favorites.len();
+                let name = (count + 1..).map(|i| format!("{} {i}", t("Favorit"))).find(|name| control.favorites.iter().all(|favorite| favorite.name != *name)).unwrap_or_default();
+                // Namanya langsung bisa diketik
+                control.typing = Some((Field::Favorite(count), String::new()));
+                self.shelf.change_memo(|memo| memo.favorites.push(Favorite::new(name, settings)));
+            }
+            Command::UpdateFavorite(i) => self.shelf.change_memo(|memo| if let Some(old) = memo.favorites.get_mut(i) { *old = Favorite::new(old.name.clone(), settings) }),
+            Command::RenameFavorite(i) => control.typing = control.favorites.get(i).map(|favorite| (Field::Favorite(i), favorite.name.clone())),
+            Command::NameFavorite => {
+                if let Some((Field::Favorite(i), name)) = control.typing.take().filter(|typing| !typing.1.trim().is_empty()) {
+                    self.shelf.change_memo(|memo| if let Some(favorite) = memo.favorites.get_mut(i) { favorite.name = name.trim().into() });
+                }
+            }
+            Command::RemoveFavorite(i) => {
+                control.typing = None;
+                self.shelf.change_memo(|memo| if i < memo.favorites.len() { memo.favorites.remove(i); });
+            }
+            _ => {}
+        }
+        self.fill_shelf();
+        self.soften();
+        self.redraw(true);
+    }
+
+    // ---------- Lirik buatan sendiri ----------
+
+    fn position(&self) -> f64 {
+        self.view.position + if self.view.playing { self.view_at.elapsed().as_secs_f64() } else { 0.0 }
+    }
+
+    fn start_taps(&mut self, text: &str) {
+        if let Some((_, control)) = &mut self.control {
+            control.tap = Tap::new(text);
+        }
+        self.soften();
+        self.redraw(true);
+    }
+
+    fn tap(&mut self, command: Command) {
+        let position = self.position();
+        let Some((_, control)) = &mut self.control else { return };
+        let Some(tap) = &mut control.tap else { return };
+        match command {
+            Command::TapLine => tap.tap(position),
+            Command::UndoTap => { tap.times.pop(); }
+            Command::SaveTaps => {
+                let text = tap.to_lrc();
+                control.tap = None;
+                self.save_lyrics(&text);
+            }
+            _ => control.tap = None,
+        }
+        self.redraw(true);
+    }
+
+    fn save_lyrics(&mut self, text: &str) -> bool {
+        let saved = self.shelf.write_lyrics(&self.key, text).is_ok();
+        self.mailbox.send(Message::LyricsChanged);
+        saved
+    }
+
+    /// Benar kalau hurufnya dipakai di jendela ini.
+    fn letter(&mut self, letter: char) {
+        let Some((_, control)) = &mut self.control else { return };
+        if control.tap.is_some() && control.typing.is_none() {
+            match letter {
+                ' ' => self.tap(Command::TapLine),
+                '\u{8}' => self.tap(Command::UndoTap),
+                _ => {}
+            }
+            return;
+        }
+        match control.type_letter(letter) {
+            Some(Outcome::Command(command)) => { self.command(command); }
+            Some(Outcome::Page) => self.redraw(true),
+            _ => {}
+        }
+    }
+
+    /// Berkas ditarik ke jendela: lirik untuk lagu sekarang, playlist, atau berkas musik.
+    fn dropped(&mut self, files: Vec<PathBuf>) {
+        let kind = |file: &PathBuf| file.extension().map_or(String::new(), |kind| kind.to_string_lossy().to_lowercase());
+        if let [file] = files.as_slice() {
+            if kind(file) == "lrc" {
+                return self.use_lyrics(file);
+            }
+        }
+        if let Some((_, control)) = &mut self.control {
+            control.open_page(crate::control::SHELF + self.kind.camera as usize);
+        }
+        songs::load(files, Window(self.main.0 as isize), self.shelf.folder().join("lyrics-cache"));
+    }
+
+    fn use_lyrics(&mut self, file: &std::path::Path) {
+        let text = crate::shelf::read_text(file).filter(|text| !crate::shelf::timed(text, 0.0).is_empty());
+        if self.key.is_empty() {
+            return;
+        }
+        match text {
+            Some(text) => { self.save_lyrics(&text); }
+            // Berkasnya lirik biasa, jadi waktunya diketuk dulu
+            None => if let Some(text) = crate::shelf::read_text(file) { self.start_taps(&text) },
+        }
     }
 
     /// Dipanggil sebelum tampilan berubah, supaya perubahannya memudar dan tidak berkedip.
@@ -373,7 +564,9 @@ impl App {
     }
 
     fn nudge(&mut self, step: f32) {
-        self.settings.timing = ((self.settings.timing + step) * 10.0).round() / 10.0;
+        // Selama ada lagu, yang digeser hanya lagu itu
+        let value = if self.key.is_empty() { &mut self.settings.timing } else { &mut self.settings.song_shift };
+        *value = ((*value + step) * 10.0).round() / 10.0;
         self.changed();
     }
 
@@ -414,6 +607,9 @@ impl App {
                 let _ = SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
             self.control = Some((window, control));
+            self.shelf.refresh();
+            self.fill_shelf();
+            DragAcceptFiles(window, true);
             self.paint_title_bar();
             self.resize();
             // Pemandangan dan jam cukup diperbarui 4 kali per detik
@@ -487,9 +683,21 @@ impl App {
         let mut shared = self.shared.lock().unwrap();
         self.view = shared.view.clone();
         self.view_at = Instant::now();
+        // Setiap lagu punya geserannya sendiri
+        let new_song = self.view.key != self.key;
         let moved = shared.moved.take();
         let changes = std::mem::take(&mut shared.changes);
         drop(shared);
+        if new_song {
+            self.shelf.refresh();
+            self.key = self.view.key.clone();
+            self.settings.song_shift = self.shelf.memo.shifts.get(&self.key).copied().unwrap_or(0.0);
+            self.fill_shelf();
+            if let Some((_, control)) = &mut self.control {
+                control.tap = None;
+            }
+            self.changed();
+        }
         if !changes.is_empty() {
             changes.into_iter().for_each(|change| change(&mut self.settings));
             return self.changed();
@@ -610,6 +818,10 @@ fn make_icon(theme: Theme) -> HICON {
     }
 }
 
+fn owner() -> HWND {
+    with_app(|app| app.control.as_ref().map(|c| c.0)).flatten().unwrap_or_default()
+}
+
 /// Dijalankan di luar with_app, karena jendela dialog memproses pesan lain selama terbuka.
 unsafe fn run_later(later: Later) {
     match later {
@@ -665,6 +877,34 @@ unsafe fn run_later(later: Later) {
                 app.changed();
             });
         }
+        Later::AddSongs | Later::ImportPlaylist | Later::ChooseLyrics => {
+            let (title, kinds, many) = match later {
+                Later::AddSongs => ("Pilih berkas musik", crate::tags::KINDS.iter().map(|kind| format!("*.{kind}")).collect::<Vec<_>>().join(";"), true),
+                Later::ImportPlaylist => ("Pilih berkas playlist", "*.json;*.csv;*.m3u;*.m3u8;*.txt".to_string(), true),
+                _ => ("Pilih berkas lirik", "*.lrc;*.txt".to_string(), false),
+            };
+            let files = songs::pick(owner(), t(title), &kinds, many);
+            with_app(|app| if files.is_empty() {} else if many { app.dropped(files) } else { app.use_lyrics(&files[0]) });
+        }
+        Later::AddFolder => {
+            if let Some(folder) = songs::pick_folder(owner()) {
+                with_app(|app| app.dropped(vec![folder]));
+            }
+        }
+        Later::PasteLyrics => {
+            let text = songs::clipboard(owner()).unwrap_or_default();
+            let done = with_app(|app| {
+                if !crate::shelf::timed(&text, 0.0).is_empty() {
+                    return app.save_lyrics(&text);
+                }
+                app.start_taps(&text);
+                !text.trim().is_empty()
+            });
+            if done == Some(false) {
+                let message = wide(t("Papan klipnya kosong. Salin dulu teks liriknya."));
+                MessageBoxW(Some(owner()), PCWSTR(message.as_ptr()), PCWSTR(wide(name()).as_ptr()), MB_ICONINFORMATION);
+            }
+        }
         Later::AddShortcut => {
             let owner = with_app(|app| app.control.as_ref().map(|c| c.0)).flatten().unwrap_or_default();
             let done = add_shortcut();
@@ -716,6 +956,7 @@ unsafe extern "system" fn main_procedure(window: HWND, message: u32, w: WPARAM, 
     match message {
         VIEW_CHANGED => { with_app(App::view_changed); }
         UPDATED => { with_app(App::updated); }
+        LOADED => { with_app(App::loaded); }
         OPEN => { with_app(|app| app.open(false)); }
         WM_TIMER if w.0 == SAVE => {
             let _ = KillTimer(Some(window), SAVE);
@@ -799,6 +1040,15 @@ unsafe extern "system" fn control_procedure(window: HWND, message: u32, w: WPARA
             if let Some(later) = with_app(|app| app.mouse(message, x, y)).flatten() {
                 run_later(later);
             }
+        }
+        WM_CHAR => {
+            if let Some(letter) = char::from_u32(w.0 as u32) {
+                with_app(|app| app.letter(letter));
+            }
+        }
+        WM_DROPFILES => {
+            let files = songs::dropped(HDROP(w.0 as _));
+            with_app(|app| app.dropped(files));
         }
         WM_MOUSEWHEEL => {
             let steps = (w.0 >> 16) as i16 as f32 / 120.0;

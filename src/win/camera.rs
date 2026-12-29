@@ -1,7 +1,7 @@
 //! Membaca webcam lewat Media Foundation, bagian bawaan Windows. Gambarnya hanya
 //! diolah di komputer ini, dan tidak dikirim ke mana pun.
 use super::{core::Message, show_camera::{self, Show}, Mailbox};
-use crate::{control::CameraState, stage::{fit, Photo}, studio::{Darkroom, Order}};
+use crate::{control::CameraState, stage::{crop, fit, Photo}, studio::{Darkroom, Order}};
 use std::{sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}, time::{Duration, Instant}};
 use windows::{
     core::{Interface, Result, GUID, PWSTR},
@@ -259,7 +259,7 @@ unsafe fn read(device: &IMFActivate, wanted: &Wanted, shared: &Shared, room: &mu
 
 /// Mengolah satu gambar kamera, lalu menyerahkannya ke thread yang menggambar.
 fn show<'a>(row: impl Fn(usize) -> &'a [u32], source: (usize, usize), order: &Order, shared: &Shared, room: &mut Darkroom) {
-    let size = fit(source, *shared.area.lock().unwrap());
+    let size = fit(crop(source, order.shape), *shared.area.lock().unwrap());
     let photo = room.process(row, source, &Order { size, ..*order });
     let old = shared.photo.lock().unwrap().replace(Arc::new(photo));
     // Memori gambar sebelumnya dipakai lagi kalau sudah tidak ditampilkan

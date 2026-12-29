@@ -133,6 +133,21 @@ public class Phone {
 
     // ---------- Lagu ----------
 
+    /** Lagu dari koleksi sedang diputar halaman ini. Judul kosong = pemutarnya ditutup. */
+    @JavascriptInterface
+    public void playing(final String title, final String artist, final boolean on) {
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (title.isEmpty()) {
+                    Player.close(activity);
+                } else {
+                    Player.show(activity, title, artist, on);
+                }
+            }
+        });
+    }
+
     private ComponentName access() {
         return new ComponentName(activity, MusicAccess.class);
     }

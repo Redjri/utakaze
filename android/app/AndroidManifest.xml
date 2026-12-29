@@ -9,6 +9,9 @@
     <!-- Memasang versi baru Utakaze Camera sendiri. Android tetap bertanya dulu, kecuali untuk pembaruan berikutnya. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- Lagu dari koleksi tetap berbunyi saat layarnya mati atau aplikasi lain dibuka -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Android 10 ke atas tidak memerlukannya -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
@@ -29,6 +32,7 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <service android:name=".Player" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <receiver android:name=".Updates" android:exported="false" />
     </application>
 </manifest>

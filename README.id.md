@@ -64,23 +64,30 @@ Empat tema mengubah jendela pengaturan, warna, dan ikonnya: **Santai**, **Bebek*
 
 ![Mengganti tema, elemen, gerakan, dan font di Utakaze](docs/images/settings-id.gif)
 
-### Lirik AI (beta)
-
-Untuk lagu yang liriknya tidak ada di LRCLIB. Nyalakan di halaman **Lagu** di pengaturan, di Utakaze atau Utakaze Camera untuk Windows.
-
-1. Saat pertama dinyalakan, modelnya diunduh sekali (sekitar 57 MB).
-2. Putar lagunya. AI mendengarkannya di komputer Anda, lalu menulis kata-katanya beserta waktunya.
-3. Putar lagunya sekali lagi, dan liriknya tampil sinkron. Liriknya disimpan, jadi berikutnya langsung ada dari awal.
-
-AI bisa salah dengar, terutama kalau musiknya keras, nyanyiannya cepat, atau suaranya banyak. Suara lain yang sedang berbunyi di komputer juga ikut terdengar. Selama mendengarkan, memori dan prosesor yang dipakai lebih banyak, dan fitur ini mati kecuali Anda menyalakannya. **Lagu di aplikasi Spotify tidak didengarkan**, karena [Spotify tidak mengizinkan](https://developer.spotify.com/policy) isinya dimasukkan ke model AI. Lirik yang sudah pernah ditulis AI tetap tampil di Spotify. Layanan musik lain punya aturannya sendiri, jadi periksa aturan layanan yang Anda pakai.
-
 ### Lainnya
 
 - Intro judul lagu sebelum lirik dimulai
-- Waktu lirik bisa digeser kalau terlambat atau terlalu cepat
+- Waktu lirik bisa digeser kalau terlambat atau terlalu cepat, untuk semua lagu atau hanya lagu yang sedang diputar
+- **Lirik sendiri:** seret berkas `.lrc` ke jendela pengaturan, atau tempel teksnya lalu tekan spasi setiap barisnya dinyanyikan
+- **Romaji** kecil di bawah lirik Jepang
+- **Favorit:** simpan tampilan dengan nama sendiri dan ganti dengan satu klik
 - Pengaturan kelancaran, dari hemat sampai halus, yang lebih ringan saat Anda main game
 - Bahasa Indonesia dan Inggris
 - Satu file kecil, tanpa instalasi
+
+## Memutar lagu sendiri tanpa internet
+
+Buka halaman **Koleksi** di Utakaze atau Utakaze Camera, atau **Lagu** di HP, lalu tambahkan berkas musik Anda: MP3, M4A, FLAC, WAV, dan format lain yang didukung perangkatnya. Lagunya bisa diputar tanpa internet, lengkap dengan lirik, acak, dan ulangi. Liriknya diambil selagi ada internet, lalu disimpan.
+
+Di Windows, berkas Anda tetap di tempatnya. Di HP, lagunya disalin ke Utakaze, jadi memakai ruang sebesar berkasnya.
+
+### Memindahkan playlist dari Spotify
+
+1. Di spotify.com, buka **Akun**, lalu **Privasi akun**, dan minta unduhan data akun Anda. Spotify mengirim emailnya dalam beberapa hari.
+2. Buka berkas zip-nya, lalu tambahkan `Playlist1.json` ke Koleksi. Daftar CSV, M3U, dan teks "Penyanyi - Judul" juga bisa.
+3. Lagu yang berkasnya Anda punya cocok sendiri. Lagu lainnya ditandai belum ada sampai Anda menambahkannya.
+
+Yang dipindahkan hanya daftarnya. Lagu unduhan Spotify terkunci untuk Spotify, jadi berkas musiknya harus milik Anda sendiri.
 
 ## Utakaze Camera
 
@@ -110,7 +117,7 @@ Lirik yang sama, tetapi tampil di gambar webcam Anda. `Utakaze-Camera.exe` adala
   - **Mode game:** wajah dibidik, bar darah berkurang setiap kata, dan kata menghantam layar
   - **Papan neon:** papan lampu di dinding belakang yang katanya berkedip menyala saat dinyanyikan
   - **Gema:** kata besar yang garis luarnya menggema ke atas di belakang Anda
-- **Foto dan video** seperti kamera biasa, dengan hitung mundur 3 atau 10 detik. Videonya MP4 lengkap dengan lagunya, dan suara mikrofon kalau Anda mau
+- **Foto dan video** seperti kamera biasa, dengan hitung mundur 3 atau 10 detik. Bentuknya mendatar, kotak, atau **tegak 9:16** untuk TikTok, Reels, dan Shorts. Videonya MP4 lengkap dengan lagunya, dan suara mikrofon kalau Anda mau
 - **Bingkai, stiker, dan kolase.** Dua belas bingkai, enam susunan stiker, dan photobooth yang mengambil sampai sembilan foto lalu menyatukannya
 - **Editor foto dan video.** Pilih **Edit foto dan video** di halaman Kamera. Editornya terbuka di browser, dan berkas Anda tetap di komputer
 - **13 filter warna**, misalnya Hangat, Senja, Film, Retro, Noir, dan Malam neon, dengan kekuatan yang bisa diatur
@@ -175,9 +182,9 @@ Aplikasi kameranya masih baru, jadi belum dicoba di banyak webcam. Kalau webcam 
 
 - Tidak perlu akun dan tidak perlu login.
 - Judul, artis, album, dan panjang lagu dikirim ke [LRCLIB](https://lrclib.net) untuk mencari lirik.
-- Suara komputer hanya dianalisis saat itu juga untuk mencari beat. Tidak dikirim ke mana pun. Kalau Lirik AI dinyalakan, lagu tanpa lirik juga diubah menjadi teks di komputer Anda: yang disimpan hanya teksnya, di `%APPDATA%\Utakaze AI`, dan suaranya langsung dibuang. Suara hanya disimpan saat Anda merekam video di Utakaze Camera, di video itu, di komputer Anda. Mikrofon hanya dipakai kalau Anda memilihnya.
+- Suara komputer hanya dianalisis saat itu juga untuk mencari beat. Tidak direkam dan tidak dikirim. Pengecualiannya hanya saat Anda merekam video di Utakaze Camera: suaranya disimpan di video itu, di komputer Anda. Mikrofon hanya dipakai kalau Anda memilihnya.
 - Kalau pembaruan otomatis menyala, aplikasinya bertanya ke GitHub tentang versi terbaru setiap beberapa jam. Tidak ada data tentang Anda atau musik Anda yang dikirim.
-- Pengaturan dan lirik yang tersimpan ada di `%APPDATA%\Utakaze` di komputer Anda (`%APPDATA%\Utakaze Camera` untuk aplikasi kameranya).
+- Pengaturan dan lirik yang tersimpan ada di `%APPDATA%\Utakaze` di komputer Anda (`%APPDATA%\Utakaze Camera` untuk aplikasi kameranya). Koleksi, favorit, dan lirik buatan sendiri dipakai bersama kedua aplikasi di `%APPDATA%\Utakaze Library`.
 - Kalau aplikasinya berhenti karena kesalahan, catatan singkat letak kesalahannya disimpan di `crash.txt` di folder yang sama. Tidak pernah dikirim sendiri.
 - Utakaze Camera hanya mengolah gambar kamera di komputer Anda. Foto dan video disimpan saat Anda menekan tombolnya, dan tidak pernah dikirim. Aplikasi lain hanya melihat gambarnya kalau Anda memasang kamera virtual dan memilihnya di sana.
 
@@ -190,6 +197,7 @@ Aplikasi kameranya sekarang ada versi HP, dengan filter, cahaya, color grading, 
 - **Mengambil foto dan merekam video.** Hasilnya tersimpan di Galeri, di folder `DCIM/Utakaze`
 - **Dibuka dengan menu sederhana**, lengkap dengan tutorial singkat, panduan, dan kabar versi baru
 - **Mengedit foto dan video yang sudah ada.** Ketuk **Edit**, lalu pilih dari Galeri. Liriknya bisa digeser ke mana saja, diputar, dan diubah ukurannya. Semua yang ada di kamera bisa dipakai, ditambah potong, putar, potong durasi, teks, 26 stiker, bingkai, dan kolase sampai sembilan foto
+- **Memutar lagu sendiri** tanpa internet, dan tetap berbunyi saat layarnya mati. Lagunya bisa langsung masuk ke video
 - **Mengikuti Spotify dan YouTube Music** di HP yang sama, dengan semua efek kamera dan preset gerak
 - **Bisa tegak dan mendatar.** Putar HP untuk video landscape, atau kunci arahnya di pengaturan
 - **Zoom** sampai 4x dengan dua jari
@@ -207,7 +215,7 @@ Kalau pilihan di langkah 3 abu-abu atau ditolak, buka info aplikasi, tekan titik
 Yang perlu diketahui:
 
 - Perlu Android 8 atau lebih baru, dengan Android System WebView dan Chrome yang sudah diperbarui.
-- Android tidak mengizinkan aplikasi merekam suara Spotify langsung. Putar lagunya lewat pengeras suara supaya terdengar mikrofon, atau tambahkan lagunya nanti di aplikasi edit video.
+- Android tidak mengizinkan aplikasi merekam suara Spotify langsung. Putar lagunya lewat pengeras suara supaya terdengar mikrofon, atau putar berkas Anda sendiri dari **Lagu** dan pilih **Lagu dari Koleksi** sebagai suara video.
 - Android tidak mengizinkan aplikasi menjadi kamera untuk aplikasi lain. Untuk menampilkan Utakaze di Discord, Zoom, atau WhatsApp di HP, pakai berbagi layar. Di komputer, pakai kamera virtualnya.
 - Orang dan wajah dikenali di HP Anda. Yang dikirim ke LRCLIB hanya judul, artis, album, dan panjang lagunya.
 
@@ -222,6 +230,7 @@ Versi iPhone berjalan di Safari, jadi tidak perlu mengunduh apa pun dari App Sto
 Yang perlu diketahui:
 
 - Jendela yang tetap di atas aplikasi lain hanya ada di Android. iPhone mematikan kamera saat Anda keluar dari Safari.
+- Berkas musik sendiri juga bisa diputar dari **Lagu**. Pasang dulu Utakaze di layar utama, karena Safari bisa menghapus berkas dari halaman yang jarang dibuka.
 - iPhone tidak memberi tahu aplikasi lain lagu apa yang sedang diputar di Spotify, jadi lagunya dipilih sendiri.
 - Untuk menyimpan foto atau video, tekan **Simpan**, lalu pilih Simpan Gambar atau Simpan Video.
 - iPhone bisa menghentikan lagu saat mikrofon merekam. Untuk video bersuara, putar lagunya dari perangkat lain.
@@ -265,7 +274,7 @@ Cara menerbitkan versi baru:
 
 1. Naikkan `version` di `Cargo.toml`, lalu susun semua aplikasinya.
 2. Push kodenya. Versi iPhone langsung diperbarui dari `docs/camera/`.
-3. Buat release dengan tag `v` dan nomor versinya, misalnya `v0.23.0`, lalu lampirkan berkas dengan nama persis ini: `Utakaze.exe`, `Utakaze-Camera.exe`, dan `Utakaze-Camera.apk`. Aplikasi yang sudah terpasang akan menemukannya dalam beberapa jam.
+3. Buat release dengan tag `v` dan nomor versinya, misalnya `v0.24.0`, lalu lampirkan berkas dengan nama persis ini: `Utakaze.exe`, `Utakaze-Camera.exe`, dan `Utakaze-Camera.apk`. Aplikasi yang sudah terpasang akan menemukannya dalam beberapa jam.
 
 Semua kode di luar `src/win/` tidak bergantung pada Windows, jadi bisa diuji tanpa membuka jendela:
 
@@ -286,7 +295,6 @@ Untuk menambah preset warna, tambahkan satu baris di `COLORS` pada `src/presets.
 | `src/language.rs` | Terjemahan Indonesia dan Inggris |
 | `src/presets.rs` | Tema, preset warna, dan preset animasi |
 | `src/lyrics/` | Mencari, mencocokkan, dan membaca lirik dari LRCLIB |
-| `src/ai/`, `src/win/ai.rs` | Lirik AI: menjalankan model Whisper dan mengubah suara menjadi baris yang punya waktu |
 | `src/music/` | Membaca Spotify dan browser, menghitung posisi lagu, mendeteksi beat |
 | `src/motion.rs` | Bentuk gerakan setiap gaya animasi |
 | `src/text.rs`, `src/canvas.rs` | Mengubah teks menjadi gambar dan menggabungkannya |
@@ -296,6 +304,8 @@ Untuk menambah preset warna, tambahkan satu baris di `COLORS` pada `src/presets.
 | `src/wear.rs`, `src/wear/` | Topi, kacamata, dan hiasan wajah 3D |
 | `android/core/`, `android/web/` | Aplikasi Android dan iPhone: kode Rust yang sama dalam bentuk WebAssembly, dan tampilannya |
 | `docs/camera/` | Versi iPhone yang sudah jadi, buatan `tools/build_web.sh` |
+| `src/library.rs`, `src/tags.rs`, `src/shelf.rs` | Koleksi lagu, playlist, info lagu, dan tempat menyimpannya |
+| `src/romaji.rs`, `assets/reading/` | Romaji untuk lirik Jepang, dan kamusnya |
 | `src/update.rs`, `src/win/update.rs` | Mencari dan memasang versi baru |
 | `android/app/` | Bagian Java yang kecil: jendela, info lagu, dan menyimpan ke Galeri |
 | `virtual-camera/` | Kamera virtual, DLL kecil yang dimuat Discord dan aplikasi lain |
@@ -314,6 +324,6 @@ Dua perintah terakhir menggambar contoh tampilan ke folder `preview`.
 
 - Orang dan wajah dikenali dengan [MediaPipe](https://github.com/google-ai-edge/mediapipe) Selfie Segmentation, Face Detection, dan Face Mesh dari Google (Apache 2.0, lihat `assets/models`).
 - Lirik berasal dari [LRCLIB](https://lrclib.net), yang diisi oleh komunitasnya.
-- Lirik AI memakai model [Whisper](https://github.com/openai/whisper) base dari OpenAI (MIT), dalam format [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT). Modelnya diunduh dari Hugging Face dan tidak ada di repository ini.
+- Romaji memakai kamus IPADIC dari Nara Institute of Science and Technology. Lisensinya ada di `assets/reading`.
 - Font bawaan memakai lisensi terbuka. Teks lisensinya ada di `assets/fonts`.
 - Utakaze tidak berafiliasi dengan Spotify, YouTube, atau LRCLIB.

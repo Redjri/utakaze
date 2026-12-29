@@ -1,12 +1,13 @@
 // Utakaze Camera untuk Android. Berkas ini mengatur kamera, tombol, lagu, foto, dan video.
 // Hitungannya ada di inti Rust (core.js), dan gambarnya dibuat di draw.js.
-import { load } from './core.js';
+import { keep, load, read } from './core.js';
 import { Painter } from './draw.js';
 import { openPanel, refreshPanel } from './panel.js';
 import { showUpdate, startUpdates } from './update.js';
 import { addFiles, addShots, board, clear, clock, compose, edit, isEmpty, isMovie, isOver, play, seek, soundTracks } from './edit.js';
 import { drawHome, isHome, isTouring, endTour, showHome, startHome, hideHome } from './home.js';
 import * as layer from './layer.js';
+import * as songs from './songs.js';
 import { listen } from './touch.js';
 
 const $ = id => document.getElementById(id);
@@ -17,12 +18,10 @@ export const painter = new Painter(canvas);
 export const menu = core.menu();
 
 // ---------- Pengaturan ----------
-const read = (key, other) => { try { return JSON.parse(localStorage.getItem(key)) ?? other; } catch { return other; } };
-export const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* penyimpanannya penuh atau dimatikan */ } };
 const guess = (phone?.language() ?? navigator.language).startsWith('en') ? 'en' : 'id';
 export const settings = { ...menu.settings, language: guess, ...read('settings', {}) };
 /** Pilihan yang hanya ada di HP. */
-export const own = { front: true, movie: false, timer: 0, full: true, voice: true, source: 'auto', turn: 'auto', float: false, collage: 'off', items: [], ...read('own', {}) };
+export const own = { front: true, movie: false, timer: 0, full: true, voice: true, source: 'auto', turn: 'auto', float: false, collage: 'off', shuffle: false, repeat: 'off', items: [], ...read('own', {}) };
 /** Teks dalam bahasa yang dipilih. */
 export const t = (id, en) => settings.language === 'en' ? en : id;
 
@@ -208,7 +207,7 @@ function feed(source, width, height, face, body, mirror) {
 }
 
 // ---------- Lagu dan lirik ----------
-export const song = { title: '', artist: '', duration: 0, lines: [], status: 'Idle', playing: false, demo: 0, own: null };
+export const song = { title: '', artist: '', duration: 0, lines: [], status: 'Idle', playing: false, demo: 0, own: null, id: '', plain: '' };
 const players = { spotify: 'com.spotify.music', youtube: 'com.google.android.apps.youtube.music' };
 let key = '', searched = 0, lookup = 0, allowed = !phone;
 
@@ -220,7 +219,7 @@ export function askMusic() {
   let state = { allowed: false, sessions: [] };
   try { if (phone) state = JSON.parse(phone.music()); } catch { /* jawabannya rusak: anggap tidak ada lagu */ }
   if (state.allowed !== allowed) { allowed = state.allowed; refreshPanel('music'); }
-  const wanted = players[own.source], all = state.sessions.filter(s => s.title && (!wanted || s.app === wanted));
+  const wanted = players[own.source], all = state.sessions.filter(s => s.title && s.app !== 'utakaze.camera' && (!wanted || s.app === wanted));
   const known = s => Object.values(players).includes(s.app);
   const playing = all.sort((a, b) => (b.playing * 2 + known(b)) - (a.playing * 2 + known(a)))[0];
   core.music(playing);
@@ -242,6 +241,9 @@ export function askMusic() {
 }
 
 export function setSong(values) {
+  // Lagu lain dipilih: pemutar koleksinya berhenti
+  if ('own' in values && song.own?.player && !values.own?.player) { song.own = null; songs.closePlayer(false); }
+  if (values.title !== undefined) values = { plain: '', id: values.title && core.nameSong(values.title, values.artist ?? ''), ...values };
   Object.assign(song, values);
   core.song(song.title ? { title: song.title, artist: song.artist, duration: song.duration, lines: song.lines } : null);
   labels();
@@ -256,41 +258,62 @@ export const ask = async path => {
   try { const reply = await fetch('https://lrclib.net' + path); return [reply.status, await reply.text()]; } catch { return [0, '']; }
 };
 
-async function findLyrics(playing, name) {
-  const question = { title: playing.title, artist: playing.artist, album: playing.album, duration: playing.duration, web: playing.app === players.youtube, answers: {} };
-  const place = 'lyrics:' + [playing.title, playing.artist, Math.round(playing.duration)].join('\n');
-  let lyrics = read(place)?.lyrics, failed = false;
-  for (let round = 0; !lyrics && !failed && round < 8; round++) {
+/** Semua lirik yang sudah ditemukan disimpan, supaya tidak dicari berulang dan tetap ada tanpa internet. */
+const placeOf = playing => [playing.title, playing.artist, Math.round(playing.duration)].join('\n');
+/** Mencari di LRCLIB. Hasilnya null kalau tidak ada internet. `still` = apakah masih diperlukan. */
+async function search(playing, still) {
+  const question = { title: playing.title, artist: playing.artist, album: playing.album ?? '', duration: playing.duration, web: playing.app === players.youtube, answers: {} };
+  for (let round = 0; round < 8; round++) {
     const reply = core.findLyrics(question);
-    if (reply.need) {
-      const answers = await Promise.all(reply.need.map(async path => [path, await ask(path)]));
-      if (name !== key) return; // Lagunya sudah berganti
-      answers.forEach(([path, [code, body]]) => { if (code) question.answers[path] = [code, body]; else failed = true; });
-    } else if (reply.lyrics) {
-      lyrics = reply.lyrics;
-      if (lyrics.lines.length) remember(place, lyrics);
-    } else failed = true;
+    if (reply.lyrics) {
+      if (reply.lyrics.lines.length) songs.put('found', placeOf(playing), reply.lyrics).catch(() => {});
+      return reply.lyrics;
+    }
+    if (!reply.need) return null;
+    const answers = await Promise.all(reply.need.map(async path => [path, await ask(path)]));
+    if (!still()) return null;
+    for (const [path, [code, body]] of answers) { if (!code) return null; question.answers[path] = [code, body]; }
   }
-  if (name !== key) return;
-  if (!lyrics) {
-    setSong({ status: 'Error' });
-    lookup = setTimeout(() => name === key && findLyrics(playing, name), 20000);
-    return;
-  }
-  setSong({ lines: lyrics.lines, status: lyrics.status });
+  return null;
 }
 
-/** Menyimpan lirik supaya tidak dicari berulang. Yang paling lama dihapus. */
-function remember(place, lyrics) {
-  keep(place, { lyrics, at: Date.now() });
-  const old = Object.keys(localStorage).filter(k => k.startsWith('lyrics:')).map(k => [read(k)?.at ?? 0, k]).sort((a, b) => a[0] - b[0]);
-  old.slice(0, Math.max(0, old.length - 60)).forEach(([, k]) => localStorage.removeItem(k));
+let latest = null;
+async function findLyrics(playing, name) {
+  latest = [playing, name];
+  const still = () => name === key, id = core.nameSong(playing.title, playing.artist);
+  const mine = await songs.get('lyrics', id);
+  if (!still()) return;
+  if (mine) {
+    const lines = core.timed(mine, playing.duration);
+    if (lines.length) return setSong({ lines, status: 'Own', plain: '' });
+  }
+  const lyrics = await songs.get('found', placeOf(playing)) ?? (still() ? await search(playing, still) : null);
+  if (!still()) return;
+  if (!lyrics) {
+    setSong({ lines: [], status: 'Error' });
+    lookup = setTimeout(() => still() && findLyrics(playing, name), 20000);
+    return;
+  }
+  setSong({ lines: lyrics.lines, status: lyrics.status, plain: lyrics.plain ?? '' });
+}
+/** Untuk koleksi: lirik sebuah lagu diambil dari sekarang. Tanpa lagu: lirik yang tampil dicari ulang. */
+export async function findOffline(tune) {
+  if (!tune) { clearTimeout(lookup); return latest && latest[1] === key ? findLyrics(...latest) : undefined; }
+  return await songs.get('found', placeOf(tune)) ?? search(tune, () => true);
+}
+
+/** Lagu dari koleksi mulai atau berhenti diputar. */
+export function startOwn(tune) {
+  clearTimeout(lookup);
+  if (!tune) { playDemo(false); return refreshPanel('library'); }
+  key = 'own\n' + tune.file + '\n' + performance.now();
+  setSong({ title: tune.title, artist: tune.artist, duration: tune.duration, lines: [], status: 'Loading', playing: false, demo: 0, own: { player: true } });
+  findLyrics({ app: '', ...tune }, key).then(() => { refreshPanel('library'); refreshPanel('tap'); });
 }
 
 export function playDemo(on) {
   key = '';
-  song.own = null;
-  if (on) { setSong({ ...core.demoSong(), status: 'Synced', playing: true, demo: performance.now() - 6000 }); } else { setSong({ title: '', artist: '', duration: 0, lines: [], status: 'Idle', playing: false, demo: 0 }); askMusic(); }
+  if (on) { setSong({ ...core.demoSong(), own: null, status: 'Synced', playing: true, demo: performance.now() - 6000 }); } else { setSong({ title: '', artist: '', duration: 0, lines: [], status: 'Idle', playing: false, demo: 0, own: null }); askMusic(); }
 }
 
 // ---------- Lagu yang dipilih sendiri ----------
@@ -345,7 +368,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   if (document.hidden) return;
   takePhoto();
-  if (now - asked > 700) { asked = now; askMusic(); lookForFont(); }
+  if (now - asked > 700) { asked = now; askMusic(); lookForFont(); songs.bringBook(); }
   if (edit.on) {
     showReel();
     if (isOver()) { if (film) stopFilm(); else play(false); }
@@ -359,7 +382,7 @@ function frame(now) {
   last = now;
 }
 
-const songPosition = () => song.own?.still ? song.own.at : song.own && 'shift' in song.own ? clock() + song.own.shift : song.own ? (song.playing ? (performance.now() - song.own.since) / 1000 : song.own.at) : song.demo ? ((performance.now() - song.demo) / 1000) % song.duration : core.raw.position(Date.now());
+const songPosition = () => song.own?.player ? songs.place() : song.own?.still ? song.own.at : song.own && 'shift' in song.own ? clock() + song.own.shift : song.own ? (song.playing ? (performance.now() - song.own.since) / 1000 : song.own.at) : song.demo ? ((performance.now() - song.demo) / 1000) % song.duration : core.raw.position(Date.now());
 
 function render(now, delta, bare = false) {
   redraw = false;
@@ -378,7 +401,7 @@ function render(now, delta, bare = false) {
     if (move) layer.addWords(x / width, y / height, (x + w) / width, (y + h) / height);
     painter.piece(pixels, x, y, w, h, flags & 1, move);
   };
-  core.raw.draw(now / 1000, delta, songPosition(), song.playing, width, height);
+  core.raw.draw(now / 1000, delta, songPosition() + songs.shift(), song.playing, width, height);
   core.onPiece = null;
   layer.endWords();
 }
@@ -487,6 +510,7 @@ async function recordEdit() {
 }
 
 async function record(sound) {
+  if (!sound && own.voice === 'song' && songs.canMix()) sound = songs.soundOfSong();
   let voice = sound && new MediaStream(sound);
   if (!sound && own.voice) {
     // Tanpa penghilang gema, supaya lagu dari pengeras suara ikut terekam dengan jelas
@@ -683,6 +707,7 @@ export function tell(text) {
 }
 
 const TABS = {
+  saved: ['Favorit', 'Favorites', () => false],
   crop: ['Potong', 'Crop', () => edit.ratio > 0, true],
   collage: ['Kolase', 'Collage', () => (edit.on ? edit.collage : own.collage) !== 'off', true],
   filter: ['Filter', 'Filter', () => settings.filter !== 'off'],
@@ -695,7 +720,7 @@ const TABS = {
   lyrics: ['Lirik', 'Lyrics', () => false],
 };
 /** Kolase paling depan di mode edit, dan paling belakang di kamera. */
-const tabs = () => edit.on ? Object.keys(TABS) : [...Object.keys(TABS).filter(name => !TABS[name][3]), 'collage'];
+const tabs = () => edit.on ? Object.keys(TABS).filter(name => name !== 'saved') : [...Object.keys(TABS).filter(name => !TABS[name][3]), 'collage'];
 export const LIGHT = ['exposure', 'contrast', 'highlights', 'shadows', 'warmth', 'tint', 'saturation', 'vignette'];
 
 /** Mengecilkan aplikasi menjadi jendela kecil yang tetap di atas aplikasi lain. */
@@ -728,7 +753,7 @@ export const GROUPS = {
   extra: ['Hiasan', 'Decorate', ['sticker', 'text', 'frame'], 'M12 4l2.300 5 5.200.6-3.900 3.600 1.100 5.300-4.700-2.700-4.700 2.700 1.100-5.300L4.500 9.600 9.700 9z'],
   words: ['Lirik', 'Lyrics', ['music', 'lyrics'], 'M9 17.500V6l10-2v11.500M9 17.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 15.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0z'],
 };
-export const PAGE_NAMES = { filter: ['Filter', 'Filter'], light: ['Cahaya', 'Light'], grade: ['Color grading', 'Color grading'], gear: ['Aksesori', 'Accessories'], back: ['Latar', 'Backdrop'], sticker: ['Stiker', 'Stickers'], text: ['Teks', 'Text'], frame: ['Bingkai', 'Frame'], music: ['Lagu', 'Song'], lyrics: ['Gaya dan letak', 'Style and place'] };
+export const PAGE_NAMES = { filter: ['Filter', 'Filter'], light: ['Cahaya', 'Light'], grade: ['Color grading', 'Color grading'], gear: ['Aksesori', 'Accessories'], back: ['Latar', 'Backdrop'], sticker: ['Stiker', 'Stickers'], text: ['Teks', 'Text'], frame: ['Bingkai', 'Frame'], music: ['Lagu', 'Song'], library: ['Koleksi', 'Library'], lyrics: ['Gaya dan letak', 'Style and place'] };
 const lastPage = {};
 export const groupOf = page => Object.values(GROUPS).find(group => group[2].includes(page));
 function editTabs() {
@@ -763,7 +788,8 @@ function markTabs() {
 const STATUS = {
   Idle: () => !phone || edit.on ? t('Ketuk untuk memilih lagu', 'Tap to choose a song') : allowed ? t('Putar lagu di Spotify atau YouTube Music', 'Play a song on Spotify or YouTube Music') : t('Ketuk untuk menghubungkan musik', 'Tap to connect your music'),
   Loading: () => t('Mencari lirik', 'Looking for lyrics'),
-  Synced: () => song.own && !song.playing ? t('Ketuk untuk mencocokkan waktunya', 'Tap to match the timing') : song.artist, Near: () => song.own && !song.playing ? t('Ketuk untuk mencocokkan waktunya', 'Tap to match the timing') : song.artist,
+  Synced: () => song.own && !song.own.player && !song.playing ? t('Ketuk untuk mencocokkan waktunya', 'Tap to match the timing') : song.artist, Near: () => song.own && !song.own.player && !song.playing ? t('Ketuk untuk mencocokkan waktunya', 'Tap to match the timing') : song.artist,
+  Own: () => song.artist || t('Lirik Anda sendiri', 'Your own lyrics'),
   Plain: () => t('Lirik lagu ini belum ada waktunya', 'These lyrics have no timing yet'),
   Instrumental: () => t('Instrumental', 'Instrumental'),
   Missing: () => t('Lirik belum ditemukan', 'No lyrics found'),
@@ -822,7 +848,7 @@ $('zoom').onclick = () => zoomTo(wanted < 1.9 ? 2 : wanted < 2.9 ? 3 : 1);
 $('float').onclick = floatNow;
 $('menu').onclick = () => { if (!film) showHome(); };
 $('scrim').onclick = () => { if (current) select(current); };
-$('music').onclick = () => select('music');
+$('music').onclick = () => select(song.own?.player ? 'library' : 'music');
 $('more').onclick = () => select('more');
 $('last').onclick = () => { if (phone) phone.gallery(); else if (made) showResult(made); };
 {
@@ -879,7 +905,7 @@ window.goBack = () => {
   if (!isHome()) { showHome(); return true; }
   return false;
 };
-window.utakaze = { showHome, hideHome, openCamera, edit, layer, zoomTo, get near() { return near; }, addFiles, startEdit, leaveEdit, isMovie, settings, own, song, change, select, render, painter, core, get heads() { return heads; }, get filming() { return !!film; }, faces, people };
+window.utakaze = { songs, showHome, hideHome, openCamera, edit, layer, zoomTo, get near() { return near; }, addFiles, startEdit, leaveEdit, isMovie, settings, own, song, change, select, render, painter, core, get heads() { return heads; }, get filming() { return !!film; }, faces, people };
 
 window.started = true;
 phone?.turn(own.turn);
@@ -894,3 +920,6 @@ new ResizeObserver(layer.showBox).observe(canvas);
 openCamera();
 requestAnimationFrame(frame);
 startUpdates();
+// Lirik lama dulu disimpan di tempat yang sempit
+Object.keys(localStorage).filter(name => name.startsWith('lyrics:')).forEach(name => localStorage.removeItem(name));
+setTimeout(songs.fetchLyrics, 8000);

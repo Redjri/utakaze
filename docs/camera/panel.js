@@ -5,6 +5,8 @@ import { groupOf, PAGE_NAMES, pickFiles, saveItems, turnTo } from './app.js';
 import { homePages, isHome } from './home.js';
 import { board, edit, isMovie, movies, remove, seek, shift } from './edit.js';
 import * as layer from './layer.js';
+import { libraryPages } from './library.js';
+import { canMix, shift as songShift } from './songs.js';
 
 const panel = document.getElementById('panel');
 let current = '';
@@ -144,7 +146,7 @@ function ownSong() {
       if (!edit.on) add('button', { className: 'wide', textContent: song.playing ? t('Jeda', 'Pause') : song.own.at ? t('Lanjutkan', 'Continue') : t('Lagunya mulai sekarang', 'The song starts now'), onclick: () => { song.playing ? pauseSong() : startSong(song.own.at); again(); } });
       const rows = song.lines.filter(line => line.text.trim()).map(line => [line, add('button', { className: 'list', textContent: line.text, onclick: () => { startSong(line.time, endOf(line)); again(); } })]);
       const mark = () => {
-        const now = songPlace() + settings.timing, on = rows.filter(([line]) => line.time <= now).pop();
+        const now = songPlace() + settings.timing + songShift(), on = rows.filter(([line]) => line.time <= now).pop();
         rows.forEach(row => row[1].setAttribute('aria-current', song.playing && row === on));
       };
       mark();
@@ -211,6 +213,7 @@ function slideOwn(text, value, min, max, step, show, set) {
   const input = add('input', { type: 'range', min, max, step, value }, row), number = add('b', {}, row);
   const paint = () => { input.style.setProperty('--long', `${(input.value - min) / (max - min) * 100}%`); number.textContent = show(+input.value); };
   input.oninput = () => { paint(); set(+input.value); };
+  input.paint = paint;
   paint();
   return input;
 }
@@ -255,8 +258,10 @@ function framePlan(frame) {
 const stickerTile = key => { const tile = Object.assign(document.createElement('canvas'), { width: 140, height: 140 }); tile.getContext('2d').drawImage(layer.stickerPicture(key), 6, 6, 128, 128); return tile; };
 const INKS = ['#ffffff', '#1b1d22', '#e9a877', '#e8566f', '#f6c445', '#7fae84', '#7da7e0', '#b79be0'];
 
+const library = libraryPages({ add, title, about, picks, slideOwn, actions });
 const PAGES = {
   ...homePages({ add, title, about }),
+  ...library,
   crop() {
     title(t('Bentuk', 'Shape'));
     ratios();
@@ -397,9 +402,13 @@ const PAGES = {
     title(t('Elemen', 'Elements'));
     options('decor');
     slide(t('Ukuran huruf', 'Text size'), 'fontSize', 15, 60);
-    slide(t('Geser waktu', 'Shift timing'), 'timing', -3, 3, { step: 0.1, unit: t(' dtk', ' s') });
+    title('Romaji');
+    picks([[true, t('Nyala', 'On')], [false, t('Mati', 'Off')]], settings.romaji, romaji => change({ romaji }));
+    about(t('Cara baca lirik Jepang, tampil kecil di bawahnya.', 'How to read Japanese lyrics, shown small below them.'));
+    slide(t('Geser semua', 'Shift all songs'), 'timing', -3, 3, { step: 0.1, unit: t(' dtk', ' s') });
   },
   music() {
+    if (song.own?.player) return turnTo('library');
     if (phone && !canHear() && !edit.on) {
       title(t('Hubungkan musik', 'Connect your music'));
       about(t('Android hanya memberi tahu lagu yang sedang diputar kepada aplikasi dengan izin akses notifikasi. Utakaze memakainya untuk judul dan posisi lagu saja. Isi notifikasi Anda tidak dibaca atau disimpan.', 'Android only tells apps with notification access which song is playing. Utakaze uses it for the song title and position only. Your notifications are not read or stored.'));
@@ -411,6 +420,7 @@ const PAGES = {
     title(t('Ambil lagu dari', 'Read the song from'));
     picks([['auto', t('Otomatis', 'Automatic')], ['spotify', 'Spotify'], ['youtube', 'YouTube Music']], own.source, source => { changeOwn({ source }); if (song.demo) { playDemo(false); again(); } });
     }
+    if (!edit.on) library.lyricTools();
     add('button', { className: 'quiet', textContent: song.demo ? t('Hentikan lagu contoh', 'Stop the sample song') : t('Coba dengan lagu contoh', 'Try it with a sample song'), onclick: () => { playDemo(!song.demo); again(); } });
     about(t('Lirik dari LRCLIB. Lagu contoh tidak bersuara.', 'Lyrics from LRCLIB. The sample song is silent.'));
   },
@@ -428,7 +438,8 @@ const PAGES = {
       about(t('Gambarnya menjadi jendela kecil dan kameranya tetap menyala. Kalau aplikasi lain memakai kamera, misalnya panggilan video, gambar di sini berhenti.', 'The picture becomes a small window and the camera stays on. If another app uses the camera, such as a video call, the picture here stops.'));
     }
     title(t('Suara video', 'Video sound'));
-    picks([[true, t('Mikrofon', 'Microphone')], [false, t('Tanpa suara', 'No sound')]], own.voice, voice => changeOwn({ voice }));
+    picks([[true, t('Mikrofon', 'Microphone')], ...canMix() || own.voice === 'song' ? [['song', t('Lagu dari Koleksi', 'Song from Library')]] : [], [false, t('Tanpa suara', 'No sound')]], own.voice, voice => { changeOwn({ voice }); again(); });
+    if (own.voice === 'song') about(t('Lagunya masuk ke video langsung dari berkasnya, tanpa suara sekitar. Kalau tidak ada lagu dari Koleksi yang diputar, mikrofon yang dipakai.', 'The song goes into the video straight from its file, without sounds around you. If no song from your Library is playing, the microphone is used.')); else
     about(!phone ? t('iPhone bisa menghentikan lagu saat mikrofon dipakai. Paling aman, putar lagunya dari perangkat lain lewat pengeras suara.', 'iPhone may stop the song while the microphone is in use. It is safest to play it from another device through a speaker.') : t('Android tidak mengizinkan aplikasi merekam suara Spotify langsung. Putar lagunya lewat pengeras suara supaya ikut terekam.', 'Android does not let apps record Spotify directly. Play the song through the speaker so it is recorded too.'));
     title(t('Pembaruan otomatis', 'Automatic updates'));
     picks([[true, t('Nyala', 'On')], [false, t('Mati', 'Off')]], settings.updates, updates => change({ updates }));
@@ -452,7 +463,7 @@ export function openPanel(name) {
   panel.scrollTop = 0;
   if (!name) return;
   if (isHome()) add('button', { className: 'done', textContent: t('Tutup', 'Close'), onclick: () => document.getElementById('scrim').click() });
-  const pages = edit.on ? groupOf(name)?.[2] ?? [] : [];
+  const pages = edit.on ? groupOf(name)?.[2] ?? [] : !isHome() && !song.own?.player && ['music', 'library'].includes(name) ? ['music', 'library'] : [];
   if (pages.length > 1) {
     const row = add('div', { className: 'pages' });
     for (const page of pages) add('button', { textContent: label(PAGE_NAMES[page]), onclick: () => turnTo(page) }, row).setAttribute('aria-pressed', page === name);

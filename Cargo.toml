@@ -1,6 +1,6 @@
 [package]
 name = "utakaze"
-version = "0.23.0"
+version = "0.24.0"
 edition = "2021"
 description = "Lirik lagu real-time di atas desktop Windows"
 
@@ -20,6 +20,7 @@ photo = []
 
 [dependencies]
 memmap2 = "0.9"
+miniz_oxide = "0.8"
 regex-lite = "0.1"
 resvg = { version = "0.45", default-features = false }
 rustybuzz = "0.20"
@@ -53,6 +54,7 @@ features = [
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Kernel",
     "Win32_System_LibraryLoader",
@@ -68,6 +70,8 @@ features = [
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ]
 

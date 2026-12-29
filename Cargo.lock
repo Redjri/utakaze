@@ -611,9 +611,10 @@ dependencies = [
 
 [[package]]
 name = "utakaze"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "memmap2",
+ "miniz_oxide 0.8.9",
  "regex-lite",
  "resvg",
  "rustybuzz",

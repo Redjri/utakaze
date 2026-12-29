@@ -8,18 +8,23 @@ pub mod whisper;
 use crate::lyrics::{word_timing::split_words, Line, Track, Word};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
-use whisper::{Heard, Piece, RATE, WINDOW};
+use whisper::{Heard, Piece, LANGUAGES, RATE, WINDOW};
 
-/// Model Whisper base yang diringkas, dari halaman resmi whisper.cpp di Hugging Face (MIT).
+/// Model Whisper small yang diringkas, dari halaman resmi whisper.cpp di Hugging Face (MIT).
 pub const MODEL_HOST: &str = "huggingface.co";
-pub const MODEL_PATH: &str = "/ggerganov/whisper.cpp/resolve/98aa99a0a9db05ae2342309f5096248665f7cba3/ggml-base-q5_1.bin";
-pub const MODEL_PRINT: &str = "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898";
-pub const MODEL_FILE: &str = "ggml-base-q5_1.bin";
+pub const MODEL_PATH: &str = "/ggerganov/whisper.cpp/resolve/98aa99a0a9db05ae2342309f5096248665f7cba3/ggml-small-q5_1.bin";
+pub const MODEL_PRINT: &str = "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb";
+pub const MODEL_FILE: &str = "ggml-small-q5_1.bin";
+pub const MODEL_SIZE: usize = 190_085_487;
+/// Model di versi beta pertama, yang terlalu sering salah dengar.
+pub const OLD_MODEL: &str = "ggml-base-q5_1.bin";
 
 /// Naikkan jika cara mendengarnya berubah banyak, supaya hasil lama dibuat ulang.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 /// Selisih sebesar ini berarti lagunya digeser, bukan kabar posisi yang kurang tepat.
 const SEEK: f64 = 0.8;
+/// Model menandai kata sedikit terlambat. Diukur pada lagu yang waktu katanya diketahui.
+const LATE: f64 = 0.18;
 /// Potongan yang lebih pendek dari ini tidak cukup untuk mengenali kata.
 const SHORTEST: usize = 3 * RATE;
 
@@ -63,6 +68,31 @@ impl Resampler {
     }
 }
 
+/// Bahasa yang sering ada di lagu, menurut urutan di model. Nyanyian lebih sulit ditebak daripada
+/// ucapan, jadi bahasa yang jarang butuh bukti yang jauh lebih kuat.
+const COMMON: &[usize] = &[ENGLISH, CHINESE, 2, 3, KOREAN, 6, JAPANESE, 8, 15, INDONESIAN];
+pub const ENGLISH: usize = 0;
+pub const CHINESE: usize = 1;
+pub const KOREAN: usize = 5;
+pub const JAPANESE: usize = 7;
+pub const SPANISH: usize = 3;
+pub const FRENCH: usize = 6;
+pub const INDONESIAN: usize = 16;
+/// Melayu, Jawa, dan Sunda terdengar hampir sama bagi model ini.
+const NEAR_INDONESIAN: [usize; 3] = [23, 97, 98];
+
+/// Bahasa yang paling mungkin dari semua yang sudah terdengar.
+fn pick(votes: &[f32]) -> usize {
+    let score = |i: usize| votes[i] * if i == ENGLISH { 1.0 } else if COMMON.contains(&i) { 0.6 } else { 0.12 };
+    (0..votes.len()).max_by(|a, b| score(*a).total_cmp(&score(*b))).unwrap_or(ENGLISH)
+}
+
+/// Petunjuk bahasa dari huruf di judul dan nama artisnya.
+pub fn hint(title: &str) -> Option<usize> {
+    let has = |from: char, to: char| title.chars().any(|c| (from..=to).contains(&c));
+    if has('ぁ', 'ヿ') { Some(JAPANESE) } else if has('가', '힣') { Some(KOREAN) } else if has('一', '鿿') { Some(CHINESE) } else { None }
+}
+
 /// Hasil yang disimpan untuk satu lagu.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Notes {
@@ -93,8 +123,24 @@ struct Take {
 pub struct Job {
     take: u64,
     pub sound: Vec<f32>,
-    pub language: Option<usize>,
     pub last: bool,
+    votes: Vec<f32>,
+    fixed: Option<usize>,
+}
+
+impl Job {
+    /// Bahasa untuk potongan ini, dari isinya sendiri dan semua potongan sebelumnya.
+    pub fn choose(&self, chances: &[f32]) -> usize {
+        LANGUAGES.start + self.fixed.unwrap_or_else(|| pick(&add_votes(&self.votes, chances, 1.0)))
+    }
+}
+
+fn add_votes(votes: &[f32], chances: &[f32], weight: f32) -> Vec<f32> {
+    let mut votes: Vec<f32> = votes.iter().zip(chances.iter().chain(std::iter::repeat(&0.0))).map(|(a, b)| a + b * weight).collect();
+    for near in NEAR_INDONESIAN {
+        votes[INDONESIAN] += std::mem::take(&mut votes[near]);
+    }
+    votes
 }
 
 /// Mengumpulkan suara satu lagu dan menyusun hasilnya.
@@ -107,12 +153,29 @@ pub struct Hearing {
     busy: bool,
     /// Waktu baris baru yang paling awal. Baris baru baru dipakai saat lagunya kembali ke sebelum titik ini.
     fresh: Option<f64>,
+    /// Suara yang sudah diolah, kalau-kalau bahasanya ternyata salah: (awal, suara).
+    past: Vec<(f64, Vec<f32>)>,
+    votes: Vec<f32>,
+    fixed: Option<usize>,
+    redone: u32,
 }
 
 impl Hearing {
-    pub fn new(duration: f64, notes: Option<Notes>) -> Hearing {
-        let notes = notes.filter(|notes| notes.version == VERSION).unwrap_or(Notes { version: VERSION, ..Default::default() });
-        Hearing { notes, duration, ..Default::default() }
+    /// `fixed` = bahasa pilihan pengguna, dan `hint` = tebakan dari judulnya.
+    pub fn new(duration: f64, notes: Option<Notes>, fixed: Option<usize>, hint: Option<usize>) -> Hearing {
+        let right = |notes: &Notes| notes.version == VERSION && fixed.is_none_or(|fixed| notes.language.is_none_or(|language| language == fixed));
+        let notes = notes.filter(right).unwrap_or(Notes { version: VERSION, ..Default::default() });
+        let mut votes = vec![0.0; LANGUAGES.len()];
+        hint.into_iter().for_each(|language| votes[language] += 1.0);
+        notes.language.into_iter().for_each(|language| votes[language] += 1.5);
+        Hearing { notes, duration, votes, fixed, ..Default::default() }
+    }
+
+    /// Lagunya sudah berganti, jadi suara lama tidak disimpan lagi.
+    pub fn forget(&mut self) {
+        if !self.busy && self.takes.is_empty() {
+            self.past = Vec::new();
+        }
     }
 
     fn is_known(&self, position: f64) -> bool {
@@ -175,7 +238,7 @@ impl Hearing {
         let take = self.takes.first().filter(|take| take.closed || take.sound.len() >= WINDOW)?;
         self.busy = true;
         let size = take.sound.len().min(WINDOW);
-        Some(Job { take: take.id, sound: take.sound[..size].to_vec(), language: self.notes.language, last: take.closed && size == take.sound.len() })
+        Some(Job { take: take.id, sound: take.sound[..size].to_vec(), votes: self.votes.clone(), fixed: self.fixed, last: take.closed && size == take.sound.len() })
     }
 
     /// Memasukkan hasil sebuah potongan.
@@ -185,15 +248,28 @@ impl Hearing {
         let take = &mut self.takes[index];
         let start = take.start;
         let used = if job.last { job.sound.len() } else { ((heard.used * RATE as f64) as usize).clamp(RATE, job.sound.len()) };
-        take.sound.drain(..used);
+        self.past.push((start, take.sound.drain(..used).collect()));
         take.start += used as f64 / RATE as f64;
         let end = take.start;
         if take.closed && take.sound.len() < SHORTEST {
             self.takes.remove(index);
         }
         let lines = to_lines(&heard.pieces, start);
+        // Potongan tanpa nyanyian, misalnya intro, hampir tidak ikut menentukan bahasanya
+        self.votes = add_votes(&self.votes, &heard.chances, if lines.is_empty() { 0.1 } else { 1.0 });
+        let language = self.fixed.unwrap_or_else(|| pick(&self.votes));
+        if self.notes.language.is_some_and(|old| old != language) && self.redone < 2 {
+            // Ternyata bahasanya lain: semua yang sudah terdengar diolah ulang
+            self.redone += 1;
+            (self.notes.lines, self.notes.done, self.notes.language, self.fresh) = (Vec::new(), Vec::new(), Some(language), None);
+            for (start, sound) in std::mem::take(&mut self.past).into_iter().rev() {
+                self.count += 1;
+                self.takes.insert(0, Take { id: self.count, start, sound, closed: true });
+            }
+            return;
+        }
         if !lines.is_empty() {
-            self.notes.language = self.notes.language.or(Some(heard.language));
+            self.notes.language = Some(language);
             self.fresh = Some(self.fresh.unwrap_or(f64::MAX).min(lines[0].time));
             // Bagian yang didengar dua kali memakai hasil yang terbaru
             self.notes.lines.retain(|line| line.time < start - 0.3 || line.time > end);
@@ -210,6 +286,9 @@ impl Hearing {
             }
         }
         self.notes.done = merged;
+        if self.is_done() && self.takes.is_empty() {
+            self.past = Vec::new();
+        }
     }
 
     /// Apakah baris baru sudah boleh dipakai. Baris yang baru ditulis selalu tertinggal dari lagunya,
@@ -241,7 +320,7 @@ fn to_lines(pieces: &[Piece], start: f64) -> Vec<Line> {
             }
             let time = piece.times.get(at).copied().unwrap_or(piece.start);
             at += word.trim_end().chars().count();
-            Word { text: word, time: start + time }
+            Word { text: word, time: (start + time - LATE).max(0.0) }
         }).collect();
         for i in 1..words.len() {
             words[i].time = words[i].time.max(words[i - 1].time);
@@ -278,19 +357,43 @@ mod tests {
         Piece { text: text.into(), start, end: start + 4.0, times: (0..text.chars().count()).map(|i| start + i as f64 * 0.1).collect() }
     }
 
+    fn chances(language: usize) -> Vec<f32> {
+        (0..LANGUAGES.len()).map(|i| if i == language { 0.9 } else { 0.001 }).collect()
+    }
+
+    #[test]
+    fn a_wrong_language_is_heard_again() {
+        let mut hearing = Hearing::new(200.0, None, None, None);
+        let part = vec![0.1f32; RATE / 4];
+        (1..=370).for_each(|i| hearing.push(&part, i as f64 * 0.25));
+        let mut heard = Vec::new();
+        for (language, text) in [(23, " awak"), (ENGLISH, " one"), (ENGLISH, " two"), (ENGLISH, " one"), (ENGLISH, " two")] {
+            let Some(job) = hearing.next() else { break };
+            let voice = chances(language);
+            let choice = job.choose(&voice) - LANGUAGES.start;
+            heard.push((job.take, choice));
+            hearing.answer(&job, Heard { pieces: vec![piece(text, 5.0)], used: 30.0, language: choice, chances: voice });
+        }
+        assert_eq!(heard[0].1, INDONESIAN, "Melayu dianggap Indonesia");
+        assert_eq!(hearing.notes.language, Some(ENGLISH));
+        assert!(!hearing.notes.lines.iter().any(|line| line.text.contains("awak")));
+        assert_eq!(hint("青い夜 - さくら"), Some(JAPANESE));
+        assert!(Hearing::new(200.0, Some(hearing.notes.clone()), Some(JAPANESE), None).notes.lines.is_empty());
+    }
+
     #[test]
     fn words_keep_their_times() {
         let lines = to_lines(&[piece(" Kota menyala, malam pun tiba.", 2.0), piece(" Thanks for watching!", 9.0), piece(" 夜が明ける", 12.0)], 100.0);
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].text, "Kota menyala, malam pun tiba");
-        assert!((lines[0].words[1].time - 102.6).abs() < 1e-9, "{:?}", lines[0].words);
-        assert!((lines[1].time - 112.1).abs() < 1e-9);
+        assert!((lines[0].words[1].time - 102.6 + LATE).abs() < 1e-9, "{:?}", lines[0].words);
+        assert!((lines[1].time - 112.1 + LATE).abs() < 1e-9);
         assert_eq!(lines[1].words.iter().map(|w| w.text.as_str()).collect::<String>(), "夜が明ける");
     }
 
     #[test]
     fn a_seek_starts_a_new_take_and_known_parts_are_skipped() {
-        let mut hearing = Hearing::new(100.0, None);
+        let mut hearing = Hearing::new(100.0, None, None, None);
         let part = vec![0.1f32; RATE / 4];
         let mut position = 0.0;
         for _ in 0..124 {
@@ -300,7 +403,7 @@ mod tests {
         let job = hearing.next().expect("sudah 30 detik");
         assert!(hearing.next().is_none(), "hanya satu dalam satu waktu");
         assert_eq!(job.sound.len(), WINDOW);
-        hearing.answer(&job, Heard { pieces: vec![piece(" satu dua tiga", 5.0)], used: 24.0, language: 50275 });
+        hearing.answer(&job, Heard { pieces: vec![piece(" satu dua tiga", 5.0)], used: 24.0, language: 50275, chances: chances(INDONESIAN) });
         assert!((hearing.share() - 24.0 / 98.0).abs() < 0.01);
         assert!(!hearing.take_fresh(31.0), "barisnya sudah lewat");
         assert!(hearing.take_fresh(1.0), "lagunya diulang");
@@ -311,10 +414,10 @@ mod tests {
         }
         let job = hearing.next().expect("sisa yang ditutup");
         assert!(job.last && (job.sound.len() as f64 / RATE as f64 - 7.0).abs() < 0.3);
-        hearing.answer(&job, Heard { pieces: vec![], used: 7.0, language: 50275 });
+        hearing.answer(&job, Heard { pieces: vec![], used: 7.0, language: 50275, chances: chances(INDONESIAN) });
         hearing.close();
         let job = hearing.next().expect("bagian baru");
-        hearing.answer(&job, Heard { pieces: vec![], used: 5.0, language: 50275 });
+        hearing.answer(&job, Heard { pieces: vec![], used: 5.0, language: 50275, chances: chances(INDONESIAN) });
         assert!(hearing.next().is_none());
         // Bagian yang sudah dikenal tidak didengar lagi
         for i in 1..=60 {

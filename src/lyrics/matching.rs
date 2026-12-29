@@ -96,6 +96,33 @@ pub fn title_forms(title: &str) -> Vec<String> {
     unique
 }
 
+/// Bentuk judul dan penyanyi yang siap dibandingkan, supaya ribuan lagu bisa dicocokkan dengan cepat.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Name {
+    titles: Vec<String>,
+    artists: Vec<String>,
+}
+
+impl Name {
+    pub fn new(title: &str, artist: &str) -> Name {
+        let compact = |text: &str| normalize(text).replace(' ', "");
+        let artists = artist.split([',', ';', '&', '/', '、', '•']).map(compact).filter(|name| !name.is_empty()).collect();
+        Name { titles: title_forms(title).iter().take(2).map(|form| compact(form)).collect(), artists }
+    }
+
+    pub fn is_same(&self, other: &Name) -> bool {
+        self.titles.iter().any(|title| other.titles.contains(title))
+            && (self.artists.is_empty() || other.artists.is_empty() || self.artists.iter().any(|a| other.artists.iter().any(|b| a.contains(b.as_str()) || b.contains(a.as_str()))))
+    }
+}
+
+/// Nama tetap untuk satu lagu, sama di semua pemutar. Dipakai untuk menyimpan pilihan per lagu.
+pub fn song_key(title: &str, artist: &str) -> String {
+    let compact = |text: &str| normalize(text).replace(' ', "");
+    let title_key = compact(&clean_title(title));
+    if title_key.is_empty() { title.trim().to_string() } else { format!("{title_key} {}", compact(first_artist(artist))) }
+}
+
 fn same_title(a: &str, b: &str) -> bool {
     // Tanpa spasi, supaya "Good Bye" sama dengan "Goodbye"
     let forms = |title: &str| title_forms(title).iter().map(|form| normalize(form).replace(' ', "")).collect::<Vec<_>>();

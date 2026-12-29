@@ -6,17 +6,20 @@
 #![allow(clippy::missing_safety_doc)]
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{cell::RefCell, collections::{BTreeSet, HashMap}};
+use std::{cell::RefCell, collections::{BTreeSet, HashMap}, io::{Read, Seek, SeekFrom}};
 use utakaze::{
     collage::{self, layout, pieces, STICKERS},
+    library::{self, Library},
     look::{Grade, Look},
-    lyrics::{matching::from_browser, service::LyricsService, Line, Track},
+    lyrics::{matching::{from_browser, song_key}, service::LyricsService, Line, Track},
     music::{demo, position::PositionEstimator, Session},
-    overlay::{Frame, Overlay, Song, Touch, BACK, FRONT},
+    overlay::{reading, Frame, Overlay, Song, Touch, BACK, FRONT},
     person::{head::{Head, Heads}, Body, Detector, Follow, Person, Seat, COLUMNS, ROWS},
     presets,
     settings::*,
+    shelf, tags,
     text::{give_font, take_missing},
+    upright::{self, Upright},
     wear::{face_light, shape::Shape, Outfit},
 };
 
@@ -50,9 +53,7 @@ struct App {
     seat: Seat,
     follow: Follow,
     person: Option<Person>,
-    /// Tinggi lirik di gambar tegak: di bawah wajah (benar), atau di atasnya.
-    below: bool,
-    line: f32,
+    upright: Upright,
     shown: f32,
     // Bagian pekerja latar belakang
     pixels: Vec<u32>,
@@ -276,6 +277,98 @@ pub extern "C" fn find_lyrics(length: usize) -> usize {
     })
 }
 
+/// Awal dan akhir sebuah berkas musik. Bagian tengahnya hanya suara, jadi tidak perlu ikut disalin.
+struct Ends<'a> {
+    head: &'a [u8],
+    tail: &'a [u8],
+    length: u64,
+    at: u64,
+}
+
+impl Read for Ends<'_> {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        let tail = self.length - self.tail.len() as u64;
+        let from = if self.at < self.head.len() as u64 {
+            &self.head[self.at as usize..]
+        } else if self.at >= tail && self.at < self.length {
+            &self.tail[(self.at - tail) as usize..]
+        } else {
+            &[]
+        };
+        let count = from.len().min(out.len());
+        out[..count].copy_from_slice(&from[..count]);
+        self.at += count as u64;
+        Ok(count)
+    }
+}
+
+impl Seek for Ends<'_> {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        let to = match to {
+            SeekFrom::Start(at) => at as i64,
+            SeekFrom::End(at) => self.length as i64 + at,
+            SeekFrom::Current(at) => self.at as i64 + at,
+        };
+        self.at = u64::try_from(to).map_err(|_| std::io::ErrorKind::InvalidInput)?;
+        Ok(self.at)
+    }
+}
+
+/// Judul, penyanyi, dan panjang lagu. Masukan: nama berkas (`name` bita), awal berkas (`head` bita),
+/// lalu akhirnya. `total` = ukuran berkas seluruhnya.
+#[no_mangle]
+pub extern "C" fn read_tags(length: usize, name: usize, head: usize, total: f64) -> usize {
+    with(|app| {
+        let (title, data) = app.input[..length].split_at(name);
+        let (head, tail) = data.split_at(head);
+        let found = tags::read(Ends { head, tail, length: total as u64, at: 0 }, &String::from_utf8_lossy(title));
+        let answer = json!({ "title": found.title, "artist": found.artist, "album": found.album, "duration": found.duration });
+        app.say(&answer)
+    })
+}
+
+/// Membaca berkas playlist. Masukan: nama dan isinya.
+#[no_mangle]
+pub extern "C" fn read_lists(length: usize) -> usize {
+    with(|app| {
+        let (name, text) = app.text::<(String, String)>(length).unwrap_or_default();
+        app.say(&library::parse(&name, text.as_bytes()))
+    })
+}
+
+/// Isi satu playlist, dengan berkas yang cocok dari koleksi.
+#[no_mangle]
+pub extern "C" fn open_list(length: usize) -> usize {
+    with(|app| {
+        let (library, list) = app.text::<(Library, Option<usize>)>(length).unwrap_or_default();
+        app.say(&library.open(list))
+    })
+}
+
+/// Nama tetap untuk satu lagu, dari judul dan penyanyinya.
+#[no_mangle]
+pub extern "C" fn name_song(length: usize) -> usize {
+    with(|app| {
+        let (title, artist) = app.text::<(String, String)>(length).unwrap_or_default();
+        app.say(&song_key(&title, &artist))
+    })
+}
+
+/// Lirik buatan pengguna, dari teks LRC dan panjang lagunya.
+#[no_mangle]
+pub extern "C" fn read_lyrics(length: usize) -> usize {
+    with(|app| {
+        let (text, duration) = app.text::<(String, f64)>(length).unwrap_or_default();
+        app.say(&shelf::timed(&text, duration))
+    })
+}
+
+/// Kamus cara baca huruf Jepang untuk romaji.
+#[no_mangle]
+pub extern "C" fn reading_book() {
+    with(|app| reading::give_book(std::mem::take(&mut app.input)));
+}
+
 /// Memasang lagu dan liriknya. Tanpa masukan: tidak ada lagu.
 #[no_mangle]
 pub extern "C" fn song(length: usize) {
@@ -354,7 +447,7 @@ pub extern "C" fn draw(now: f64, delta: f32, position: f64, playing: bool, width
         let mut settings = app.settings.clone();
         // Gambar tegak lebih sempit, jadi ukuran hurufnya mengikuti lebarnya
         // Layar HP kecil, jadi hurufnya lebih besar dari versi Windows.
-        let scale = if height > width { (height / 800.0).min(width / 520.0) } else { height / 600.0 };
+        let scale = if height > width { upright::scale(width, height) } else { height / 600.0 };
         let place = settings.person;
         let tall = height > width;
         let mut safe = person.map(|person| person.grid);
@@ -362,23 +455,7 @@ pub extern "C" fn draw(now: f64, delta: f32, position: f64, playing: bool, width
             safe = None;
             (settings.position, settings.width, settings.offset_x, settings.offset_y) = (Place::Center, if tall { 88.0 } else { 80.0 }, 0.0, 0.0);
         } else if tall && place != utakaze::settings::Person::Behind {
-            // Selfie memenuhi gambarnya, jadi hampir tidak ada tempat kosong. Liriknya boleh
-            // lewat di depan badan, asalkan tidak menutupi wajah.
-            let face = person.is_some() && place == utakaze::settings::Person::Around;
-            app.below = !face || body.head.1 < if app.below { 0.62 } else { 0.48 };
-            let radius = (body.head_width * 0.62, body.head_width * 0.8 * width / height);
-            let edge = if app.below { (body.head.1 + radius.1 + 0.16).clamp(0.62, 0.80) } else { (body.head.1 - radius.1 - 0.14).clamp(0.20, 0.36) };
-            app.line += (edge - app.line) * if app.line == 0.0 { 1.0 } else { 1.0 - (-delta / 0.5).exp() };
-            (settings.position, settings.width, settings.offset_x) = (Place::Center, 88.0, 0.0);
-            settings.offset_y = (app.line - 0.5) * height / scale;
-            let mut grid = safe.unwrap_or([0.0; COLUMNS * ROWS]);
-            for (i, v) in grid.iter_mut().enumerate() {
-                let (x, y) = ((i % COLUMNS) as f32 / COLUMNS as f32 + 0.016, (i / COLUMNS) as f32 / ROWS as f32 + 0.028);
-                let on_face = face && ((x - body.head.0) / radius.0).powi(2) + ((y - body.head.1) / radius.1).powi(2) < 1.0;
-                // Pinggir atas sering tertutup tombol aplikasi
-                *v = if on_face || y < 0.10 { 1.0 } else { *v * 0.15 };
-            }
-            safe = Some(grid);
+            safe = Some(app.upright.arrange(person, &body, delta, &mut settings, (width, height), scale));
         } else {
             app.seat.arrange(person, now, delta, &mut settings, (width, height), scale);
             // Baris paling atas sering tertutup tombol aplikasi
@@ -397,8 +474,7 @@ pub extern "C" fn draw(now: f64, delta: f32, position: f64, playing: bool, width
             touches: &app.touches,
             turn: None,
             avoid: safe.as_ref().filter(|_| place == utakaze::settings::Person::Around || (tall && place == utakaze::settings::Person::Front)),
-            // Wajah yang dekat akan mendorong efeknya ke luar gambar tegak
-            body: Some(if tall { Body { head_width: body.head_width.min(0.30), width: body.width.min(0.62), ..body } } else { body }),
+            body: Some(if tall { upright::narrow(body) } else { body }),
             outline: person.map(|person| &person.grid),
         };
         let behind = if tall || app.placed { place == utakaze::settings::Person::Behind } else { place != utakaze::settings::Person::Front };

@@ -40,6 +40,8 @@ options!(Tone { Cream = "cream", "Krem"; White = "white", "Putih"; Black = "blac
 options!(Scraps { Off = "off", "Tanpa"; Scrapbook = "scrapbook", "Scrapbook"; Garden = "garden", "Taman"; Dream = "dream", "Mimpi"; Sweet = "sweet", "Manis"; Music = "music", "Musik"; Doodle = "doodle", "Coretan"; });
 options!(Collage { Off = "off", "Satu foto"; Stack = "stack", "2 atas bawah"; Side = "side", "2 berdampingan"; Trio = "trio", "3 dengan utama"; Rows = "rows", "3 baris"; Four = "four", "4 kotak"; Strip = "strip", "4 strip"; Mosaic = "mosaic", "5 mosaik"; Six = "six", "6 kotak"; Nine = "nine", "9 kotak"; });
 options!(Quality { Light = "light", "Hemat"; Hd = "hd", "HD"; Full = "full", "Full HD"; });
+options!(Shape { Wide = "wide", "Mendatar"; Tall = "tall", "Tegak 9:16"; Square = "square", "Kotak"; });
+options!(Repeat { Off = "off", "Tidak"; All = "all", "Semua"; One = "one", "Satu lagu"; });
 options!(Timer { Off = "off", "Langsung"; Three = "3", "3 detik"; Ten = "10", "10 detik"; });
 options!(Sound { Song = "song", "Lagu"; Voice = "voice", "Lagu dan mikrofon"; Off = "off", "Tanpa suara"; });
 options!(Align { Left = "left", "Kiri"; Center = "center", "Tengah"; Right = "right", "Kanan"; });
@@ -77,12 +79,19 @@ pub struct Settings {
     pub guided: bool,
     /// Memasang versi baru dengan sendirinya.
     pub updates: bool,
-    /// Lirik AI (beta) untuk lagu yang tidak punya lirik.
-    pub ai_lyrics: bool,
     pub theme: Theme,
     pub mode: Mode,
     pub source: Source,
     pub timing: f32,
+    /// Geseran tambahan untuk lagu yang sedang diputar. Disimpan per lagu, bukan di berkas ini.
+    #[serde(skip)]
+    pub song_shift: f32,
+    /// Cara baca lirik Jepang dalam huruf Latin.
+    pub romaji: bool,
+    /// Pemutar lagu sendiri.
+    pub volume: f32,
+    pub shuffle: bool,
+    pub repeat: Repeat,
     pub intro: bool,
     pub font: Font,
     /// Nama file di folder font, dipakai jika `font` adalah font sendiri.
@@ -165,6 +174,8 @@ pub struct Settings {
     pub camera_zoom: f32,
     /// Ukuran foto dan video.
     pub quality: Quality,
+    /// Bentuk gambar kamera, foto, dan videonya.
+    pub shape: Shape,
     pub timer: Timer,
     /// Suara yang ikut direkam di video.
     pub sound: Sound,
@@ -178,11 +189,15 @@ impl Default for Settings {
             language: Language::Indonesia,
             guided: true,
             updates: true,
-            ai_lyrics: false,
             theme: Theme::Santai,
             mode: Mode::Scatter,
             source: Source::Auto,
             timing: 0.0,
+            song_shift: 0.0,
+            romaji: false,
+            volume: 80.0,
+            shuffle: false,
+            repeat: Repeat::Off,
             intro: true,
             font: Font::Maru,
             own_font: String::new(),
@@ -247,6 +262,7 @@ impl Default for Settings {
             extra: Extra::Off,
             camera_zoom: 1.0,
             quality: Quality::Hd,
+            shape: Shape::Wide,
             timer: Timer::Off,
             sound: Sound::Song,
             camera_on_top: false,
@@ -268,6 +284,8 @@ impl Settings {
     pub fn clamp(&mut self) {
         for (value, min, max) in [
             (&mut self.timing, -5.0, 5.0),
+            (&mut self.song_shift, -5.0, 5.0),
+            (&mut self.volume, 0.0, 100.0),
             (&mut self.font_size, 15.0, 96.0),
             (&mut self.opacity, 20.0, 100.0),
             (&mut self.words_per_group, 1.0, 5.0),
@@ -306,9 +324,14 @@ impl Settings {
         }
     }
 
+    /// Seluruh geseran waktu lirik untuk lagu yang sekarang.
+    pub fn delay(&self) -> f64 {
+        (self.timing + self.song_shift) as f64
+    }
+
     /// Kembali ke awal, kecuali bahasa dan tutorial yang sudah selesai.
     pub fn reset(&mut self) {
-        *self = Settings { language: self.language, guided: self.guided, updates: self.updates, ai_lyrics: self.ai_lyrics, camera: std::mem::take(&mut self.camera), ..Settings::default() };
+        *self = Settings { language: self.language, guided: self.guided, updates: self.updates, camera: std::mem::take(&mut self.camera), song_shift: self.song_shift, volume: self.volume, ..Settings::default() };
     }
 
     /// Nilai awal Utakaze Camera: teksnya lebih besar, karena jendelanya sering dikecilkan.
@@ -335,6 +358,39 @@ impl Settings {
         let mut settings: Settings = serde_json::from_value(best).unwrap();
         settings.clamp();
         settings
+    }
+}
+
+/// Yang bukan bagian dari tampilan, jadi tidak ikut disimpan di favorit.
+const PERSONAL: &[&str] = &["language", "guided", "updates", "source", "timing", "romaji", "volume", "shuffle", "repeat", "alwaysOnTop", "performance", "offsetX", "offsetY", "camera", "mirror", "cameraZoom", "cameraOnTop", "quality", "shape", "timer", "sound", "cutout"];
+
+/// Satu tampilan yang disimpan dengan nama: tema, warna, efek, aksesori, dan sebagainya.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Favorite {
+    pub name: String,
+    pub look: Value,
+}
+
+impl Favorite {
+    pub fn new(name: String, settings: &Settings) -> Favorite {
+        let mut look = serde_json::to_value(settings).unwrap_or_default();
+        if let Some(fields) = look.as_object_mut() {
+            PERSONAL.iter().for_each(|name| { fields.remove(*name); });
+        }
+        Favorite { name, look }
+    }
+
+    pub fn apply(&self, settings: &mut Settings) {
+        let mut all = serde_json::to_value(&*settings).unwrap_or_default();
+        if let (Some(all), Some(look)) = (all.as_object_mut(), self.look.as_object()) {
+            all.extend(look.iter().filter(|(name, _)| !PERSONAL.contains(&name.as_str())).map(|(name, value)| (name.clone(), value.clone())));
+        }
+        let shift = settings.song_shift;
+        *settings = Settings { song_shift: shift, ..Settings::from_json(&all) };
+    }
+
+    pub fn is_active(&self, settings: &Settings) -> bool {
+        self.look == Favorite::new(String::new(), settings).look
     }
 }
 
@@ -430,6 +486,17 @@ mod tests {
         let mut same = own.clone();
         crate::presets::soften(&mut same);
         assert_eq!(own, same);
+    }
+
+    #[test]
+    fn favorites_bring_back_the_look_but_not_personal_choices() {
+        let pretty = Settings { effect: Effect::Neon, hat: Hat::Crown, font_size: 41.0, volume: 10.0, ..Default::default() };
+        let favorite = Favorite::new("Malam".into(), &pretty);
+        let mut now = Settings { volume: 55.0, song_shift: 0.4, language: Language::English, camera: "a".into(), ..Default::default() };
+        assert!(!favorite.is_active(&now));
+        favorite.apply(&mut now);
+        assert!(favorite.is_active(&now) && now.effect == Effect::Neon && now.font_size == 41.0);
+        assert!(now.volume == 55.0 && now.song_shift == 0.4 && now.language == Language::English && now.camera == "a");
     }
 
     #[test]

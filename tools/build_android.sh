@@ -19,6 +19,7 @@ if [ -z "$SKIP_RUST" ]; then
   (cd android/core && RUSTFLAGS="-C target-feature=+simd128,+bulk-memory,+nontrapping-fptoint" cargo build --release --target wasm32-unknown-unknown)
 fi
 cp android/core/target/wasm32-unknown-unknown/release/utakaze_phone.wasm $OUT/assets/www/utakaze.wasm
+cp assets/reading/* $OUT/assets/www/
 cp android/web/* $OUT/assets/www/
 rm $OUT/assets/www/sw.js $OUT/assets/www/manifest.webmanifest # hanya untuk versi iPhone dan browser
 cp assets/fonts/{zen-kaku-gothic-new,anton,pacifico,caveat,bangers,permanent-marker,press-start-2p}-*.ttf assets/fonts/shippori-mincho-600.ttf assets/fonts/LICENSE-shippori-mincho.txt assets/fonts/LICENSE-{zen-kaku-gothic-new,anton,pacifico,caveat,bangers,permanent-marker,press-start-2p}.txt $OUT/assets/www/fonts/
@@ -27,7 +28,8 @@ echo "2. Bagian Java"
 # Pustaka Android 23 belum mengenal supportsPictureInPicture (Android 7 ke atas). Saat menyusun dipakai atribut
 # benar/salah lain yang nomornya paling besar, lalu nomornya diganti di manifes jadinya.
 OLD=supportsLaunchVoiceAssistFromKeyguard
-sed "s/supportsPictureInPicture/$OLD/" android/app/AndroidManifest.xml > $OUT/AndroidManifest.xml
+# foregroundServiceType (Android 10 ke atas) juga begitu: breakStrategy "balanced" sama-sama bernilai 2.
+sed "s/supportsPictureInPicture/$OLD/; s/foregroundServiceType=\"mediaPlayback\"/breakStrategy=\"balanced\"/" android/app/AndroidManifest.xml > $OUT/AndroidManifest.xml
 aapt package -f -m -J $OUT/gen -M $OUT/AndroidManifest.xml -S android/app/res -I "$SDK"
 javac -nowarn -source 8 -target 8 -Xlint:-options -bootclasspath "$SDK" -d $OUT/classes $(find android/app/src $OUT/gen -name '*.java')
 dalvik-exchange --dex --min-sdk-version=26 --output=$OUT/classes.dex $OUT/classes
@@ -38,9 +40,10 @@ aapt package -f -M $OUT/AndroidManifest.xml -S android/app/res -A $OUT/assets -I
 (cd $OUT && mkdir -p made && unzip -qo plain.apk AndroidManifest.xml -d made && aapt remove plain.apk AndroidManifest.xml && python3 - << 'END'
 from struct import pack
 data = open('made/AndroidManifest.xml', 'rb').read()
-old, new = pack('<I', 0x010104f1), pack('<I', 0x010104f7)
-assert data.count(old) == 1, 'nomor atributnya tidak ditemukan'
-open('made/AndroidManifest.xml', 'wb').write(data.replace(old, new))
+for old, new in ((0x010104f1, 0x010104f7), (0x010104dd, 0x01010599)):
+    assert data.count(pack('<I', old)) == 1, 'nomor atributnya tidak ditemukan'
+    data = data.replace(pack('<I', old), pack('<I', new))
+open('made/AndroidManifest.xml', 'wb').write(data)
 END
 cd made && aapt add ../plain.apk AndroidManifest.xml > /dev/null && cd .. && aapt add plain.apk classes.dex > /dev/null)
 # zipalign kadang salah menghitung zip buatan aapt, jadi berkas yang tidak dikompres diratakan di sini

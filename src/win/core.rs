@@ -1,30 +1,31 @@
 //! Thread overlay: mengikuti lagu, meminta lirik, dan menggambar lirik di layar.
 //! Terpisah dari jendela kontrol, jadi lirik tetap mulus saat jendela itu digeser.
-use super::{ai, album, bridge::{self, Bridge}, camera, http, layers::{Layer, Layers}, recorder, screen::{self, Display, Pointer}, ui, unix_ms, Mailbox, Parts, Window};
+use super::{album, bridge::{self, Bridge}, camera, http, player, layers::{Layer, Layers}, recorder, screen::{self, Display, Pointer}, ui, unix_ms, Mailbox, Parts, Window};
 use crate::{
-    ai::{file_name, Hearing, Job},
     canvas::{Affine, Canvas, Draw},
     collage::{self, compose, layout},
-    control::{Ai, Command, Player, View, Sharing},
+    control::{Command, Player, View, Sharing},
     language::t,
-    lyrics::{matching::from_browser, service::LyricsService, Lyrics, Status, Track},
+    library::{Queue, Tune},
+    lyrics::{matching::{from_browser, song_key}, service::LyricsService, Lyrics, Status, Track},
+    shelf::{lyrics_file, read_text, timed},
     music::{self, demo, demo::DemoPlayer, loopback, position::PositionEstimator, Session},
     overlay::{Frame, Overlay, Song, BACK, FRONT},
     person::{Follow, Seat},
     film::nv12,
-    settings::{Backdrop, Collage, Color, Cutout, Decor, Effect, Filter, Font, Frame as Border, Scraps, Tone, Mode, Performance, Person, Quality, Settings, Source, Timer, Weight},
+    settings::{Backdrop, Collage, Color, Cutout, Decor, Effect, Filter, Font, Frame as Border, Scraps, Tone, Mode, Performance, Person, Quality, Settings, Shape, Source, Timer, Weight},
     look::{Grade, Style},
     shutter::{hit, Button, Now, Shutter},
-    stage::{develop, Stage},
+    stage::{develop, shaped, Stage},
     studio::Order,
+    upright::{self, Upright},
     wear::Outfit,
     text::{Fonts, MIDDLE},
 };
 use std::{
     cell::RefCell,
     path::PathBuf,
-    sync::mpsc::Sender,
-    sync::{atomic::{AtomicBool, Ordering}, mpsc::{channel, sync_channel, Receiver, SyncSender}, Arc, Mutex},
+    sync::{atomic::{AtomicBool, Ordering}, mpsc::{channel, sync_channel, Receiver, Sender, SyncSender}, Arc, Mutex},
     time::Instant,
 };
 use windows::Win32::{
@@ -41,7 +42,11 @@ pub enum Message {
     Sessions(Vec<Session>),
     Lyrics(String, Result<Lyrics, String>),
     Heard(loopback::Heard),
-    Ai(ai::Report),
+    /// Memutar daftar ini, mulai dari lagu ke sekian.
+    Play(Vec<Tune>, usize),
+    Tune(player::State),
+    /// Lirik buatan pengguna untuk lagu ini baru saja berubah.
+    LyricsChanged,
     Camera(camera::Report),
     /// Tombol di jendela kamera ditekan.
     Press(Button),
@@ -111,6 +116,12 @@ struct Lookup {
     changed_at: f64,
 }
 
+/// Info lagu untuk mencari lirik. Judul dari browser dirapikan dulu.
+fn track_of(session: &Session) -> Track {
+    let track = Track { title: session.title.clone(), artist: session.artist.clone(), album: session.album.clone(), duration: session.duration };
+    if session.is_web() { from_browser(track) } else { track }
+}
+
 /// Panjang lagu yang berubah sebanyak ini berarti pencarian tadi memakai data lama.
 const DURATION_CHANGED: f64 = 1.5;
 
@@ -122,6 +133,7 @@ struct Studio {
     display: Display,
     stage: Stage,
     seat: Seat,
+    upright: Upright,
     follow: Follow,
     /// Ukuran jendela terakhir, dan sejak kapan.
     area: ((usize, usize), f64),
@@ -165,28 +177,20 @@ const NEWS_TIME: f64 = 4.0;
 /// Tombol menghilang setelah mouse diam selama ini, dalam milidetik.
 const BUTTONS_TIME: f64 = 2500.0;
 
-/// Satu lagu yang sedang atau baru saja didengarkan Lirik AI.
-struct Study {
-    key: String,
-    file: PathBuf,
-    hearing: Hearing,
-}
-
-/// Jeda sebelum mencoba mengunduh model lagi.
-const RETRY_MODEL: f64 = 300.0;
-/// Rekaman yang lebih panjang biasanya siaran atau campuran, bukan satu lagu.
-const LONGEST: f64 = 900.0;
-
 pub struct Core {
-    /// Lagu yang didengarkan Lirik AI. Yang terakhir adalah lagu yang sekarang.
-    studies: Vec<Study>,
-    ai_worker: Option<Sender<(String, Job)>>,
-    ai_retry: f64,
     studio: Option<Studio>,
     mailbox: Mailbox,
     shared: Arc<Mutex<Shared>>,
     ui: Window,
     cache: PathBuf,
+    /// Folder koleksi lagu, bersama dengan aplikasi satunya.
+    shelf: PathBuf,
+    queue: Queue,
+    player: Option<Sender<player::Order>>,
+    /// Lagu dari koleksi yang sedang diputar.
+    own: Option<Session>,
+    /// Berapa berkas berturut-turut yang tidak bisa diputar.
+    failures: usize,
     clock: Instant,
     settings: Settings,
     sessions: Vec<Session>,
@@ -226,14 +230,15 @@ pub struct Core {
     measured: f64,
 }
 
-pub fn spawn(receiver: Receiver<Message>, mailbox: Mailbox, shared: Arc<Mutex<Shared>>, ui: Window, settings: Settings, cache: PathBuf, parts: Option<Parts>) -> std::thread::JoinHandle<()> {
+pub fn spawn(receiver: Receiver<Message>, mailbox: Mailbox, shared: Arc<Mutex<Shared>>, ui: Window, settings: Settings, cache: PathBuf, shelf: PathBuf, parts: Option<Parts>) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut core = Core {
-            studies: Vec::new(),
-            ai_worker: None,
-            ai_retry: 0.0,
             studio: None,
-            mailbox, shared, ui, cache,
+            mailbox, shared, ui, cache, shelf,
+            queue: Queue::default(),
+            player: None,
+            own: None,
+            failures: 0,
             drawn: settings.clone(),
             settings,
             clock: Instant::now(),
@@ -329,7 +334,6 @@ impl Core {
             let events = EDIT_EVENTS.with_borrow_mut(std::mem::take);
             events.into_iter().for_each(|event| self.edit(event));
             self.look_up_lyrics();
-            self.study();
 
             let now = self.now();
             if now - self.measured > 2.0 {
@@ -450,6 +454,9 @@ impl Core {
     fn receive(&mut self, message: Message) {
         match message {
             Message::Settings(settings) => {
+                if let Some(player) = self.player.as_ref().filter(|_| settings.volume != self.settings.volume) {
+                    let _ = player.send(player::Order::Volume(settings.volume));
+                }
                 let zoom = (settings.camera_zoom != self.settings.camera_zoom).then_some(settings.camera_zoom);
                 self.settings = *settings;
                 crate::language::set(self.settings.language);
@@ -475,6 +482,7 @@ impl Core {
             Message::Lyrics(key, result) if key == format!("{}\n{}", self.track_key, self.searched) => match result {
                 Ok(lyrics) => {
                     (self.view.status, self.view.word_sync) = (lyrics.status, lyrics.word_sync);
+                    self.view.plain = Arc::new(lyrics.plain);
                     self.set_song(lyrics.lines);
                 }
                 Err(_) => {
@@ -484,19 +492,23 @@ impl Core {
                 }
             },
             Message::Lyrics(..) | Message::Quit => {}
+            Message::Play(songs, at) => {
+                self.queue = Queue::new(songs, at, unix_ms() as u64);
+                self.failures = 0;
+                self.open_tune();
+            }
+            Message::Tune(state) => self.follow_tune(state),
+            Message::LyricsChanged => {
+                if self.session.is_some() {
+                    self.start_lookup();
+                    self.publish();
+                }
+            }
             Message::Heard(loopback::Heard::Beat(strength)) => {
                 if self.view.playing && self.settings.beat && self.drag.is_none() {
                     self.overlay.hit(strength);
                 }
             }
-            Message::Heard(loopback::Heard::Sound(sound)) => {
-                let position = self.position();
-                let key = self.study_key();
-                if let Some(study) = self.studies.last_mut().filter(|study| study.key == key && self.view.playing && self.view.player != Player::Spotify) {
-                    study.hearing.push(&sound, position);
-                }
-            }
-            Message::Ai(report) => self.learn(report),
             Message::Heard(loopback::Heard::Working(working)) => {
                 self.view.beat_error = !working;
                 self.publish();
@@ -545,6 +557,23 @@ impl Core {
                     self.publish();
                 }
                 Command::ToggleEditing => self.set_editing(!self.view.editing),
+                Command::TogglePlay if self.view.player == Player::Own => {
+                    if let Some(player) = &self.player {
+                        let _ = player.send(player::Order::Toggle);
+                    }
+                }
+                Command::Seek(position) if self.view.player == Player::Own => {
+                    if let Some(player) = &self.player {
+                        let _ = player.send(player::Order::Seek(position));
+                    }
+                }
+                Command::Next | Command::Previous => {
+                    if self.queue.step(command == Command::Next, false, self.settings.shuffle, self.settings.repeat) {
+                        self.failures = 0;
+                        self.open_tune();
+                    }
+                }
+                Command::StopTune => self.stop_tune(),
                 Command::TogglePlay if self.view.player == Player::Demo => {
                     self.demo.toggle();
                     self.refresh();
@@ -579,14 +608,15 @@ impl Core {
             self.publish();
             return;
         }
-        self.session = music::choose(&self.sessions, source).cloned();
+        let all: Vec<Session> = self.own.iter().chain(&self.sessions).cloned().collect();
+        self.session = music::choose(&all, source).cloned();
         self.estimator.update(self.session.as_ref(), unix_ms() as i64);
         match &self.session {
             None => {
                 if !self.track_key.is_empty() || self.view.status != Status::Idle {
                     self.track_key.clear();
                     self.lookup = None;
-                    self.view = View { visible: self.view.visible, editing: self.view.editing, beat_error: self.view.beat_error, camera: self.view.camera, cameras: std::mem::take(&mut self.view.cameras), recording: self.view.recording, sharing: self.view.sharing, ai: self.view.ai, ..View::default() };
+                    self.view = View { visible: self.view.visible, editing: self.view.editing, beat_error: self.view.beat_error, camera: self.view.camera, cameras: std::mem::take(&mut self.view.cameras), recording: self.view.recording, sharing: self.view.sharing, broken: self.view.broken, ..View::default() };
                     self.set_song(Vec::new());
                 }
             }
@@ -597,7 +627,11 @@ impl Core {
                     self.track_key = key;
                     self.view.title = session.title.clone();
                     self.view.artist = session.artist.clone();
+                    self.view.key = song_key(&track_of(session).title, &track_of(session).artist);
+                    self.view.plain = Default::default();
+                    self.view.file = if session.is_own() { self.queue.now().map_or(String::new(), |tune| tune.file.clone()) } else { String::new() };
                     self.view.player = match session {
+                        s if s.is_own() => Player::Own,
                         s if s.is_spotify() => Player::Spotify,
                         s if s.is_youtube_app() => Player::YouTube,
                         s if s.is_browser() => Player::Browser,
@@ -634,109 +668,70 @@ impl Core {
         }
         self.lookup = None;
         self.searched = session.duration;
-        let track = Track { title: session.title.clone(), artist: session.artist.clone(), album: session.album.clone(), duration: session.duration };
-        let track = if session.is_web() { from_browser(track) } else { track };
-        let service = LyricsService { cache_folder: self.cache.clone(), fetch: if cfg!(feature = "photo") { |_| Ok((404, Vec::new())) } else { http::fetch } };
+        let track = track_of(session);
+        // Lirik untuk lagu sendiri disimpan di folder bersama, supaya tetap ada tanpa internet
+        let cache_folder = if session.is_own() { self.shelf.join("lyrics-cache") } else { self.cache.clone() };
+        let service = LyricsService { cache_folder, fetch: http::fetch };
         let (mailbox, key) = (self.mailbox.clone(), format!("{}\n{}", self.track_key, self.searched));
-        std::thread::spawn(move || mailbox.send(Message::Lyrics(key, service.find(&track))));
-    }
-
-    fn study_key(&self) -> String {
-        format!("{}\n{}", self.track_key, self.searched)
-    }
-
-    /// Folder bersama untuk Utakaze dan Utakaze Camera, supaya modelnya cukup diunduh sekali.
-    fn ai_folder(&self) -> PathBuf {
-        self.cache.parent().and_then(|data| data.parent()).unwrap_or(&self.cache).join("Utakaze AI")
-    }
-
-    /// Lirik AI: menentukan lagu yang didengarkan, dan mengirim suaranya untuk diolah.
-    fn study(&mut self) {
-        let mut state = self.view.ai;
-        let mut wants_sound = false;
-        if !self.settings.ai_lyrics {
-            state = Ai::Waiting;
-            self.studies.clear();
-            (self.ai_worker, self.ai_retry) = (None, 0.0);
-        } else if !ai::has_model(&self.ai_folder()) {
-            if state != Ai::Downloading && self.now() >= self.ai_retry {
-                state = Ai::Downloading;
-                ai::download(self.ai_folder(), self.mailbox.clone());
-            }
-        } else {
-            let key = self.study_key();
-            let fits = self.lookup.is_none() && matches!(self.view.status, Status::Missing | Status::Plain | Status::Ai) && (20.0..LONGEST).contains(&self.view.duration);
-            if fits && self.studies.last().is_none_or(|study| study.key != key) {
-                self.studies.iter_mut().for_each(|study| study.hearing.close());
-                let track = Track { title: self.view.title.clone(), artist: self.view.artist.clone(), album: String::new(), duration: self.view.duration };
-                let file = self.ai_folder().join("lyrics").join(file_name(&track));
-                let hearing = Hearing::new(self.view.duration, ai::load(&file));
-                if !hearing.notes.lines.is_empty() {
-                    self.view.status = Status::Ai;
-                    self.set_song(hearing.notes.lines.clone());
-                }
-                self.studies.push(Study { key: key.clone(), file, hearing });
-            }
-            let position = self.position();
-            let playing = self.view.playing;
-            state = Ai::Waiting;
-            let mut lines = None;
-            if let Some(study) = self.studies.last_mut() {
-                if fits && study.key == key {
-                    if !playing {
-                        study.hearing.close();
-                    }
-                    let done = study.hearing.is_done();
-                    // Spotify melarang isinya dimasukkan ke model AI, jadi hanya lirik yang sudah ada yang dipakai
-                    let banned = self.view.player == Player::Spotify;
-                    wants_sound = playing && !done && !banned;
-                    state = if done { Ai::Done } else if banned { Ai::Banned } else { Ai::Listening((study.hearing.share() * 100.0) as u8) };
-                    if study.hearing.take_fresh(position) {
-                        lines = Some(study.hearing.notes.lines.clone());
-                    }
-                } else {
-                    study.hearing.close();
-                }
-            }
-            if let Some(lines) = lines {
-                self.view.status = Status::Ai;
-                self.set_song(lines);
-            }
-            // Sisa lagu sebelumnya tetap diselesaikan dulu
-            let folder = self.ai_folder();
-            for study in &mut self.studies {
-                if let Some(job) = study.hearing.next() {
-                    let worker = self.ai_worker.get_or_insert_with(|| ai::worker(folder.clone(), self.mailbox.clone()));
-                    let _ = worker.send((study.key.clone(), job));
-                }
-            }
-            let count = self.studies.len();
-            if count > 3 {
-                self.studies.drain(..count - 3);
-            }
+        // Yang dibuat atau dipilih pengguna selalu didahulukan, lalu berkas .lrc di samping lagunya
+        let mut files = vec![lyrics_file(&self.shelf, &self.view.key)];
+        if session.is_own() && !self.view.file.is_empty() {
+            files.push(PathBuf::from(&self.view.file).with_extension("lrc"));
         }
-        loopback::SOUND.store(wants_sound, Ordering::Relaxed);
-        if state != self.view.ai {
-            self.view.ai = state;
-            self.publish();
-        }
+        std::thread::spawn(move || {
+            let own = files.iter().filter_map(|file| read_text(file)).map(|text| timed(&text, track.duration)).find(|lines| !lines.is_empty());
+            let found = match own {
+                Some(lines) => Ok(Lyrics { lines, ..Lyrics::empty(Status::Own) }),
+                None => service.find(&track),
+            };
+            mailbox.send(Message::Lyrics(key, found));
+        });
     }
 
-    fn learn(&mut self, report: ai::Report) {
-        match report {
-            ai::Report::Model(ready) => {
-                self.view.ai = if ready { Ai::Waiting } else { Ai::Failed };
-                self.ai_retry = self.now() + RETRY_MODEL;
-                self.publish();
+    /// Memutar lagu yang sedang ditunjuk antrean.
+    fn open_tune(&mut self) {
+        let Some(tune) = self.queue.now().cloned() else { return self.stop_tune() };
+        let mailbox = self.mailbox.clone();
+        let volume = self.settings.volume;
+        let player = self.player.get_or_insert_with(|| player::start(volume, move |state| mailbox.send(Message::Tune(state))));
+        let _ = player.send(player::Order::Open(tune.file));
+        self.view.broken = false;
+        // Lagu yang sama diputar lagi tetap dianggap baru, supaya posisinya mulai dari awal
+        self.own = Some(Session { app: music::OWN.into(), title: tune.title, artist: tune.artist, album: tune.album, playing: false, duration: tune.duration, updated_at: unix_ms() as i64, ..Default::default() });
+        self.refresh();
+        self.view.file = self.queue.now().map_or(String::new(), |tune| tune.file.clone());
+        self.publish();
+    }
+
+    fn follow_tune(&mut self, state: player::State) {
+        let Some(own) = &mut self.own else { return };
+        if state.failed {
+            self.failures += 1;
+            self.view.broken = true;
+            // Lewati yang rusak, tetapi jangan berputar terus kalau semuanya rusak
+            if self.failures < self.queue.songs.len().min(5) && self.queue.step(true, true, self.settings.shuffle, self.settings.repeat) {
+                self.open_tune();
+                self.view.broken = true;
+                return self.publish();
             }
-            ai::Report::Broken => (self.ai_worker, self.ai_retry) = (None, self.now() + RETRY_MODEL),
-            ai::Report::Heard(key, job, heard) => {
-                if let Some(study) = self.studies.iter_mut().find(|study| study.key == key) {
-                    study.hearing.answer(&job, heard);
-                    ai::save(&study.file, &study.hearing.notes);
-                }
-            }
+            return self.stop_tune();
         }
+        if state.ended {
+            if self.queue.step(true, true, self.settings.shuffle, self.settings.repeat) { self.open_tune() } else { self.stop_tune() }
+            return;
+        }
+        if state.playing {
+            self.failures = 0;
+        }
+        // Panjang dari info berkasnya selalu sama, jadi lirik yang tersimpan mudah ditemukan lagi
+        let duration = if own.duration > 0.0 { own.duration } else { state.duration };
+        *own = Session { playing: state.playing, position: state.position, duration, updated_at: unix_ms() as i64, ..own.clone() };
+        self.refresh();
+    }
+
+    fn stop_tune(&mut self) {
+        (self.player, self.own) = (None, None);
+        self.refresh();
     }
 
     fn set_song(&mut self, lines: Vec<crate::lyrics::Line>) {
@@ -758,7 +753,7 @@ impl Core {
     /// Setelah musik berhenti atau liriknya habis, overlay memudar lalu tidur. Saat tidur,
     /// tidak ada jendela, tidak ada gambar, dan suara komputer tidak dibaca.
     fn wakefulness(&mut self, now: f64) -> f32 {
-        let position = self.position() + self.settings.timing as f64;
+        let position = self.position() + self.settings.delay();
         let singing = self.view.playing && self.overlay.is_needed(position, &self.drawn);
         let needed = self.view.visible && (self.view.editing || singing);
         let mut target = 1.0;
@@ -781,7 +776,7 @@ impl Core {
             self.overlay.clear();
             self.layers.clear();
         }
-        self.listen((self.awake && self.settings.beat) || loopback::SOUND.load(Ordering::Relaxed));
+        self.listen(self.awake && self.settings.beat);
         self.settings.opacity / 100.0 * crate::motion::ease_in_out(self.shown)
     }
 
@@ -805,7 +800,7 @@ impl Core {
         let Some((window, pointer)) = screen::open(self.ui, self.mailbox.clone()) else { return };
         let shared = Arc::new(camera::Shared::default());
         self.studio = Some(Studio {
-            display: Display::new(window), stage: Stage::default(), seat: Seat::default(), follow: Follow::default(), area: ((0, 0), 0.0), shared: shared.clone(), reader: None,
+            display: Display::new(window), stage: Stage::default(), seat: Seat::default(), upright: Upright::default(), follow: Follow::default(), area: ((0, 0), 0.0), shared: shared.clone(), reader: None,
             parts, pointer, aim: FACE, shutter: Shutter::default(), buttons: 0.0, photo_at: None, flash: 0.0, news: None, film: None, writing: None, bridge: None, small: Vec::new(), trim: None, shots: Vec::new(),
         });
         let studio = self.studio.as_ref().unwrap();
@@ -821,13 +816,15 @@ impl Core {
         let (settings, Some(studio)) = (&self.settings, &self.studio) else { return };
         *studio.shared.wanted.lock().unwrap() = camera::Wanted {
             id: settings.camera.clone(),
-            tall: if settings.quality == Quality::Full { 1080 } else { 720 },
+            // Gambar tegak hanya memakai bagian tengahnya, jadi perlu kamera yang lebih tajam
+            tall: if settings.quality == Quality::Full || settings.shape != Shape::Wide && settings.quality == Quality::Hd { 1080 } else { 720 },
             order: Order {
                 size: (0, 0),
                 mirror: settings.mirror,
                 zoom: settings.camera_zoom,
                 aim: studio.aim,
                 green: settings.cutout == Cutout::Green,
+                shape: settings.shape,
                 detect: settings.effect != Effect::Off || settings.person != Person::Front || settings.dim > 0.0 || settings.backdrop != Backdrop::Plain,
                 outfit: Outfit { hat: settings.hat, glasses: settings.glasses, extra: settings.extra },
                 style: Style { filter: settings.filter, amount: settings.filter_amount / 100.0, grade: Grade::of(settings), backdrop: settings.backdrop, blur: settings.blur / 100.0, dim: settings.dim / 100.0, wall: wall(settings) },
@@ -858,12 +855,14 @@ impl Core {
 
     fn pan(&mut self, x: f32, y: f32) {
         let zoom = self.settings.camera_zoom;
-        let Some(studio) = self.studio.as_mut().filter(|_| zoom > 1.0) else { return };
+        // Bagian lebar kamera yang terlihat. Gambar tegak bisa digeser walaupun tidak di-zoom.
+        let share = match self.settings.shape { Shape::Wide => 1.0, Shape::Square => 9.0 / 16.0, Shape::Tall => 81.0 / 256.0 };
+        let Some(studio) = self.studio.as_mut().filter(|_| zoom > 1.0 || share < 1.0) else { return };
         let (area, stage) = (studio.area.0, (studio.stage.width as f32, studio.stage.height as f32));
         let shown = (area.0 as f32 / stage.0).min(area.1 as f32 / stage.1).max(0.01) * zoom;
         let x = if self.settings.mirror { -x } else { x };
-        let edge = 0.5 / zoom;
-        studio.aim = ((studio.aim.0 - x / (stage.0 * shown)).clamp(edge, 1.0 - edge), (studio.aim.1 - y / (stage.1 * shown)).clamp(edge, 1.0 - edge));
+        let (edge, side) = (0.5 / zoom, 0.5 * share / zoom);
+        studio.aim = ((studio.aim.0 - x * share / (stage.0 * shown)).clamp(side, 1.0 - side), (studio.aim.1 - y / (stage.1 * shown)).clamp(edge, 1.0 - edge));
         self.direct_camera();
     }
 
@@ -914,7 +913,7 @@ impl Core {
 
     /// Menggambar kamera, lalu lirik di atasnya.
     fn render_studio(&mut self, now: f64, delta: f32, opacity: f32) {
-        let position = self.position() + self.settings.timing as f64;
+        let position = self.position() + self.settings.delay();
         let panel = crate::presets::panel(self.settings.theme);
         let Some(studio) = &mut self.studio else { return };
         let watched = studio.bridge.as_ref().is_some_and(Bridge::is_read);
@@ -939,8 +938,8 @@ impl Core {
         let ready = now - studio.area.1 > 0.25 && area.0 > 0 && area.1 > 0;
         let wanted = match self.settings.quality {
             Quality::Light => Some(area).filter(|_| ready),
-            Quality::Hd => Some((1280, 720)),
-            Quality::Full => Some((1920, 1080)),
+            Quality::Hd => Some(shaped(720, self.settings.shape)),
+            Quality::Full => Some(shaped(1080, self.settings.shape)),
         };
         // Ukuran video tidak bisa berubah di tengah rekaman
         if let Some(wanted) = wanted.filter(|_| studio.film.is_none()) {
@@ -949,7 +948,7 @@ impl Core {
         let area = *studio.shared.area.lock().unwrap();
         let photo = studio.shared.photo.lock().unwrap().clone();
         let photo = photo.as_deref();
-        studio.stage.begin(photo, crate::stage::fit(area, area), panel);
+        studio.stage.begin(photo, crate::stage::fit(crate::stage::crop(area, self.settings.shape), area), panel);
         let screen = (studio.stage.width as f32, studio.stage.height as f32);
         // Foto untuk kolase diambil tanpa bingkai, karena bingkainya dipasang di hasil akhirnya
         let shoot = photo.is_some() && studio.photo_at.is_some_and(|time| now >= time);
@@ -963,11 +962,20 @@ impl Core {
             }
             studio.stage.add(&studio.trim.as_ref().unwrap().1, None, false);
         }
-        let scale = screen.1 / 800.0;
+        let tall = screen.1 > screen.0;
+        let scale = if tall { upright::scale(screen.0, screen.1) } else { screen.1 / 800.0 };
         let person = photo.and_then(|photo| photo.person.as_ref()).filter(|person| person.found);
         let body = studio.follow.step(person, delta);
         let mut settings = self.drawn.clone();
-        studio.seat.arrange(person, now, delta, &mut settings, screen, scale);
+        let mut avoid = person.filter(|_| settings.person == Person::Around).map(|person| person.grid);
+        if tall && settings.person != Person::Behind {
+            avoid = Some(studio.upright.arrange(person, &body, delta, &mut settings, screen, scale));
+        } else {
+            studio.seat.arrange(person, now, delta, &mut settings, screen, scale);
+            if tall {
+                (settings.width, settings.offset_x) = (88.0, 0.0);
+            }
+        }
         if self.awake {
             let frame = Frame {
                 now, delta, position, screen, scale, opacity,
@@ -975,11 +983,11 @@ impl Core {
                 settings: &settings,
                 touches: &self.touches,
                 turn: None, // Gambarnya selalu baru, jadi semua bagian digambar setiap kali
-                avoid: person.filter(|_| settings.person == Person::Around).map(|person| &person.grid),
-                body: Some(body),
+                avoid: avoid.as_ref(),
+                body: Some(if tall { upright::narrow(body) } else { body }),
                 outline: person.map(|person| &person.grid),
             };
-            let (stage, behind) = (&mut studio.stage, settings.person != Person::Front);
+            let (stage, behind) = (&mut studio.stage, if tall { settings.person == Person::Behind } else { settings.person != Person::Front });
             self.overlay.draw(&frame, &mut |key, canvas| stage.add(canvas, photo, key & BACK != 0 || (key & FRONT == 0 && behind)));
         }
         if photo.is_none() {
@@ -1038,7 +1046,7 @@ impl Core {
         if self.studio.is_some() {
             return self.render_studio(now, delta, opacity);
         }
-        let position = self.position() + self.settings.timing as f64;
+        let position = self.position() + self.settings.delay();
         let frame = Frame {
             now, delta, position,
             playing: self.view.playing,

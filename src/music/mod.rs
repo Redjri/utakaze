@@ -9,6 +9,9 @@ pub mod session;
 
 use crate::settings::Source;
 
+/// Nama pemutar lagu milik Utakaze sendiri.
+pub const OWN: &str = "Utakaze";
+
 /// Satu pemutar musik yang sedang terbuka di Windows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Session {
@@ -37,6 +40,11 @@ impl Session {
         self.is_browser() || self.is_youtube_app()
     }
 
+    /// Lagu dari koleksi pengguna, diputar oleh Utakaze.
+    pub fn is_own(&self) -> bool {
+        self.app == OWN
+    }
+
     pub fn is_spotify(&self) -> bool {
         self.app.to_lowercase().contains("spotify")
     }
@@ -56,12 +64,12 @@ impl Session {
 
 /// Urutan: yang sedang berputar lebih dulu, lalu pemutar yang paling cocok dengan sumbernya.
 pub fn choose(sessions: &[Session], source: Source) -> Option<&Session> {
-    let fits = |s: &Session| match source {
+    let fits = |s: &Session| s.is_own() || match source {
         Source::Spotify => s.is_spotify(),
         Source::YouTube => s.is_youtube_app() || s.is_browser(),
         _ => true,
     };
-    let score = |s: &Session| s.playing as u8 * 2 + if source == Source::YouTube { s.is_youtube_app() } else { s.is_spotify() } as u8;
+    let score = |s: &Session| s.playing as u8 * 4 + s.is_own() as u8 * 2 + if source == Source::YouTube { s.is_youtube_app() } else { s.is_spotify() } as u8;
     sessions
         .iter()
         .filter(|s| !s.title.is_empty() && fits(s))
@@ -80,6 +88,11 @@ mod tests {
         assert_eq!(choose(&all, Source::Spotify).unwrap().app, "Spotify.exe");
         assert_eq!(choose(&all, Source::Auto).unwrap().app, "Spotify.exe");
         assert!(choose(&all[2..], Source::YouTube).is_none());
+        // Lagu sendiri selalu didahulukan, kecuali sedang dijeda sementara yang lain berputar
+        let own = |playing| [player("Spotify.exe", true), player(OWN, playing)];
+        assert!(choose(&own(true), Source::Spotify).unwrap().is_own());
+        assert!(choose(&own(false), Source::Auto).unwrap().is_spotify());
+        assert!(choose(&[player(OWN, false)], Source::YouTube).unwrap().is_own());
         let paused = [player("Spotify.exe", false), player("MSEdge", true)];
         assert_eq!(choose(&paused, Source::Auto).unwrap().app, "MSEdge");
     }

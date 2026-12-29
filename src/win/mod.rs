@@ -1,5 +1,4 @@
 //! Semua yang berhubungan langsung dengan Windows.
-mod ai;
 mod album;
 mod bridge;
 mod camera;
@@ -7,9 +6,11 @@ mod core;
 mod crash;
 pub mod http;
 mod layers;
+mod player;
 mod recorder;
 mod screen;
 mod show_camera;
+mod songs;
 mod ui;
 mod update;
 mod virtual_camera;

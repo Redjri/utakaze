@@ -8,6 +8,7 @@ mod lines;
 mod liquid;
 mod playful;
 mod scatter;
+pub mod reading;
 mod scenes;
 mod signs;
 mod single;
@@ -351,6 +352,7 @@ pub struct Overlay {
     playful: playful::Playful,
     scenes: scenes::Scenes,
     signs: signs::Signs,
+    caption: reading::Caption,
     single: single::Single,
     lines: lines::LinesView,
     intro: intro::Intro,
@@ -372,6 +374,7 @@ impl Default for Overlay {
             playful: Default::default(),
             scenes: Default::default(),
             signs: Default::default(),
+            caption: Default::default(),
             single: Default::default(),
             lines: Default::default(),
             intro: Default::default(),
@@ -387,6 +390,7 @@ impl Overlay {
     pub fn set_song(&mut self, song: Song) {
         self.intro.set_song(&song);
         self.song = song;
+        self.caption = Default::default();
         self.clear();
     }
 
@@ -397,6 +401,7 @@ impl Overlay {
         self.playful = Default::default();
         self.scenes = Default::default();
         self.signs = Default::default();
+        self.caption.clear();
         self.single = Default::default();
         self.lines.clear();
         self.decor.clear();
@@ -428,18 +433,19 @@ impl Overlay {
     pub fn draw(&mut self, frame: &Frame, sink: &mut Sink) {
         // Susun ulang lirik hanya jika tampilannya memang berubah
         let mut appearance = frame.settings.clone();
-        for value in [&mut appearance.timing, &mut appearance.punch, &mut appearance.decor_amount, &mut appearance.decor_size, &mut appearance.zoom, &mut appearance.shake, &mut appearance.opacity, &mut appearance.offset_x, &mut appearance.offset_y] {
+        for value in [&mut appearance.timing, &mut appearance.song_shift, &mut appearance.volume, &mut appearance.punch, &mut appearance.decor_amount, &mut appearance.decor_size, &mut appearance.zoom, &mut appearance.shake, &mut appearance.opacity, &mut appearance.offset_x, &mut appearance.offset_y] {
             *value = 0.0;
         }
         // Pilihan kamera tidak mengubah susunan lirik
         let plain = Settings::default();
         (appearance.camera, appearance.mirror, appearance.person, appearance.dim) = (plain.camera, plain.mirror, plain.person, plain.dim);
         (appearance.filter, appearance.filter_amount, appearance.backdrop, appearance.camera_on_top) = (plain.filter, plain.filter_amount, plain.backdrop, plain.camera_on_top);
-        (appearance.cutout, appearance.ai_lyrics) = (plain.cutout, plain.ai_lyrics);
+        appearance.cutout = plain.cutout;
         appearance.reset_grade();
         appearance.blur = plain.blur;
         (appearance.hat, appearance.glasses, appearance.extra) = (plain.hat, plain.glasses, plain.extra);
         (appearance.quality, appearance.timer, appearance.sound) = (plain.quality, plain.timer, plain.sound);
+        (appearance.shuffle, appearance.repeat) = (plain.shuffle, plain.repeat);
         appearance.depth = appearance.depth.signum(); // Hanya pecahan hurufnya yang berpengaruh
         appearance.decor = Decor::Off;
         appearance.performance = Performance::Balanced;
@@ -468,6 +474,26 @@ impl Overlay {
         let show_intro = frame.settings.intro && mode != Mode::Compact;
         let camera = self.beat.camera(frame, middle);
         let intro = self.intro.draw(frame, show_intro, &camera, &mut self.fonts, &mut self.canvas, sink);
+        let has_caption = self.caption.is_ready(frame, &self.song);
+        self.lines.room = if has_caption { reading::Caption::size(frame) * 1.5 } else { 0.0 };
+        self.draw_lyrics(frame, intro, &camera, sink);
+        if has_caption && !intro {
+            let room = self.lines.room;
+            let (x, y, w, h) = lines::layout_box(frame);
+            let under = (y + h + room * 0.5).min(frame.screen.1 - room * 0.5);
+            let place = match (frame.settings.effect, mode) {
+                (Effect::Off, Mode::Compact) if y + h + room > frame.screen.1 => (x + w / 2.0, y - room * 0.5),
+                (Effect::Off, Mode::Compact | Mode::Single) => (x + w / 2.0, under),
+                (Effect::Off, Mode::Floating | Mode::Cinematic) => (x + w / 2.0, y + self.lines.bottom(frame) + room * 0.45),
+                // Lirik yang tersebar atau mengelilingi orang: di tepi bawah
+                _ => (frame.screen.0 / 2.0, frame.screen.1 * if frame.screen.1 > frame.screen.0 { 0.90 } else { 0.95 }),
+            };
+            self.caption.draw(frame, &self.song, place, &camera, &mut self.fonts, &mut self.canvas, sink);
+        }
+    }
+
+    fn draw_lyrics(&mut self, frame: &Frame, intro: bool, camera: &Camera, sink: &mut Sink) {
+        let (camera, mode) = (*camera, frame.settings.mode);
         if matches!(frame.settings.effect, Effect::Chat | Effect::Rain | Effect::Wings | Effect::Thought) {
             self.playful.draw(frame, &self.song, &camera, &mut self.fonts, &mut self.canvas, sink);
         } else if matches!(frame.settings.effect, Effect::Drama | Effect::Tape | Effect::Balloons | Effect::Constellation) {

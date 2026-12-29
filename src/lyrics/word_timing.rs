@@ -13,7 +13,7 @@ fn is_han(c: char) -> bool {
     matches!(c, '\u{4e00}'..='\u{9fff}' | '\u{3400}'..='\u{4dbf}')
 }
 
-pub(crate) fn split_words(text: &str) -> Vec<String> {
+fn split_words(text: &str) -> Vec<String> {
     if !text.chars().any(|c| is_kana(c) || is_han(c)) {
         let words: Vec<&str> = text.split_whitespace().collect();
         let last = words.len().saturating_sub(1);

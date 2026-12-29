@@ -6,9 +6,11 @@ mod paint;
 use crate::{
     art::Scene,
     language::{self, t},
+    library::Tune,
     lyrics::Status,
     presets::{ANIMATIONS, COLORS, THEMES},
     settings::*,
+    shelf::Tap,
     text::Fonts,
     update::Update,
 };
@@ -21,9 +23,11 @@ const PANEL: f32 = 480.0;
 const PAD: f32 = 30.0;
 /// Tinggi bagian judul halaman, yang tidak ikut tergulir.
 const HEADER: f32 = 66.0;
-const PAGES: [&str; 5] = ["Tampilan", "Teks", "Gerak", "Lagu", "Panduan"];
+const PAGES: [&str; 6] = ["Tampilan", "Teks", "Gerak", "Lagu", "Koleksi", "Panduan"];
 /// Utakaze Camera punya satu halaman tambahan di depan.
-const CAMERA_PAGES: [&str; 6] = ["Kamera", "Tampilan", "Teks", "Gerak", "Lagu", "Panduan"];
+const CAMERA_PAGES: [&str; 7] = ["Kamera", "Tampilan", "Teks", "Gerak", "Lagu", "Koleksi", "Panduan"];
+/// Halaman koleksi lagu, dihitung tanpa halaman Kamera.
+pub const SHELF: usize = 4;
 /// Langkah tutorial yang dihitung di garis kemajuan. Yang terakhir menawarkan pintasan desktop.
 const STEPS: usize = 6;
 /// Catatan untuk yang belum mau membuat pintasan.
@@ -51,21 +55,14 @@ pub struct View {
     pub cameras: Vec<(String, String)>,
     pub recording: bool,
     pub sharing: Sharing,
-    pub ai: Ai,
-}
-
-/// Yang sedang dikerjakan Lirik AI.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Ai {
-    #[default]
-    Waiting,
-    Downloading,
-    Failed,
-    /// Lagunya dari Spotify, yang melarang isinya diolah AI.
-    Banned,
-    /// Berapa persen lagunya yang sudah didengar.
-    Listening(u8),
-    Done,
+    /// Nama tetap lagu ini, untuk pilihan yang disimpan per lagu.
+    pub key: String,
+    /// Lirik tanpa waktu dari LRCLIB, kalau hanya itu yang ada.
+    pub plain: std::sync::Arc<String>,
+    /// Berkas lagu sendiri yang sedang diputar.
+    pub file: String,
+    /// Berkas terakhir tidak bisa diputar.
+    pub broken: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -111,12 +108,14 @@ pub enum Player {
     YouTube,
     Browser,
     Other,
+    /// Lagu dari koleksi pengguna.
+    Own,
     Demo,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { title: String::new(), artist: String::new(), status: Status::Idle, word_sync: false, player: Player::None, position: 0.0, duration: 0.0, playing: false, visible: true, editing: false, beat_error: false, camera: CameraState::Opening, cameras: Vec::new(), recording: false, sharing: Sharing::Missing, ai: Ai::Waiting }
+        View { title: String::new(), artist: String::new(), status: Status::Idle, word_sync: false, player: Player::None, position: 0.0, duration: 0.0, playing: false, visible: true, editing: false, beat_error: false, camera: CameraState::Opening, cameras: Vec::new(), recording: false, sharing: Sharing::Missing, key: String::new(), plain: Default::default(), file: String::new(), broken: false }
     }
 }
 
@@ -126,6 +125,39 @@ pub enum Command {
     Seek(f64),
     ToggleVisible,
     ToggleEditing,
+    /// Tombol pemutar lagu sendiri.
+    Next,
+    Previous,
+    StopTune,
+    AddSongs,
+    AddFolder,
+    ImportPlaylist,
+    /// Membuka satu daftar putar. None = seluruh koleksi.
+    OpenList(Option<usize>),
+    RemoveList(usize),
+    /// Memutar lagu ke sekian di daftar yang sedang terbuka.
+    PlayTune(usize),
+    RemoveTune(usize),
+    /// Mulai mengetik di kotak pencarian koleksi, atau mengosongkannya.
+    Search,
+    ClearSearch,
+    SaveFavorite,
+    UseFavorite(usize),
+    /// Mengganti isinya dengan tampilan sekarang.
+    UpdateFavorite(usize),
+    RenameFavorite(usize),
+    RemoveFavorite(usize),
+    /// Nama favorit selesai diketik.
+    NameFavorite,
+    ChooseLyrics,
+    PasteLyrics,
+    /// Memberi waktu pada lirik biasa dari LRCLIB.
+    SyncPlain,
+    RemoveLyrics,
+    TapLine,
+    UndoTap,
+    SaveTaps,
+    CancelTaps,
     PickTextColor,
     PickHighlightColor,
     AddFont,
@@ -175,7 +207,26 @@ pub enum Outcome {
     Nothing,
 }
 
+/// Kotak yang sedang diketik.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Search,
+    Favorite(usize),
+}
+
 pub struct Control {
+    /// Isi daftar yang sedang terbuka, nama setiap daftar putar, dan banyak lagunya.
+    pub tunes: Vec<Tune>,
+    pub lists: Vec<(String, usize)>,
+    pub list: Option<usize>,
+    pub all_songs: usize,
+    /// Kabar singkat di halaman Koleksi, misalnya selama berkasnya dibaca.
+    pub news: String,
+    pub favorites: Vec<Favorite>,
+    pub typing: Option<(Field, String)>,
+    pub search: String,
+    /// Lirik yang sedang diberi waktu dengan mengetuk.
+    pub tap: Option<Tap>,
     /// Jendela pengaturan milik Utakaze Camera.
     pub camera: bool,
     fonts: Fonts,
@@ -220,6 +271,7 @@ fn approach(value: &mut f32, target: f32, delta: f32, close: f32) -> bool {
 impl Control {
     pub fn new(width: u32, height: u32, scale: f32) -> Control {
         Control {
+            tunes: Vec::new(), lists: Vec::new(), list: None, all_songs: 0, news: String::new(), favorites: Vec::new(), typing: None, search: String::new(), tap: None,
             camera: false, fonts: Fonts::default(), scene: None, thumbnails: (0, Vec::new()), page: 0, step: 0,
             image: Pixmap::new(width.max(1), height.max(1)).unwrap(),
             scale, scroll: 0.0, scroll_to: 0.0, content: 0.0, hits: Vec::new(), hovered: None, dragging: None, own_fonts: Vec::new(), update: Update::default(), open: None,
@@ -261,9 +313,10 @@ impl Control {
         let left = width - PANEL;
         let colors = palette(settings.theme);
         let demo = view.player == Player::Demo;
+        let own = view.player == Player::Own;
         let progress = if view.duration > 0.0 { (view.position / view.duration) as f32 } else { 0.0 };
 
-        let scene_height = (height - 246.0).max(120.0);
+        let scene_height = (height - 246.0 - if own { 34.0 } else { 0.0 }).max(120.0);
         let pixels = ((left * self.scale) as u32, (scene_height * self.scale) as u32);
         if !self.scene.as_ref().is_some_and(|s| s.matches(settings.theme, pixels.0, pixels.1)) {
             self.scene = Some(Scene::new(settings.theme, pixels.0, pixels.1));
@@ -289,14 +342,25 @@ impl Control {
         let time = format!("{}:{:02}", seconds / 60, seconds % 60);
         let time_width = p.width(&time, 13.0);
         let bar = Rect::new(x - 8.0, y, limit - 30.0, 18.0);
-        p.track(bar, progress, demo, &colors);
-        if demo {
+        p.track(bar, progress, demo || own, &colors);
+        if demo || own {
             hits.push((bar, Action::Seek));
         }
         p.label(&time, x + limit - time_width, y + 1.0, 13.0, colors.soft);
         y += 32.0;
 
         // Tombol berupa teks saja
+        if own {
+            let mut at = x;
+            for (label, command) in [("Sebelumnya", Command::Previous), (if view.playing { "Jeda" } else { "Putar" }, Command::TogglePlay), ("Berikutnya", Command::Next)] {
+                let width = p.width(label, 14.0);
+                let color = if hovered == Some(first + hits.len()) { colors.ink } else { colors.accent };
+                p.label(label, at, y, 14.0, color);
+                hits.push((Rect::new(at - 8.0, y - 6.0, width + 16.0, 30.0), Action::Command(command)));
+                at += width + 22.0;
+            }
+            y += 34.0;
+        }
         let mut commands = Vec::new();
         if demo {
             commands.push((if view.playing { "Jeda" } else { "Putar" }, Command::TogglePlay));
@@ -345,22 +409,24 @@ impl Control {
         if settings.guided && self.content_page() == Some(0) && self.thumbnails.0 != pixels.0 {
             self.thumbnails = (pixels.0, THEMES.iter().map(|t| Scene::new(t.theme, pixels.0, pixels.0 * 6 / 5).at(0.45).clone()).map(|image| middle(&image, pixels.1)).collect());
         }
+        // Selama mengetuk lirik, halamannya diganti seluruhnya
+        let guided = settings.guided && self.tap.is_none();
         let limit = (self.content - height).max(0.0);
         (self.scroll, self.scroll_to) = (self.scroll.clamp(0.0, limit), self.scroll_to.clamp(0.0, limit));
         let mut panel = Panel {
             p: Painter::new(&mut self.image, &mut self.fonts, self.scale),
             x: left + PAD, width: PANEL - PAD * 2.0, y: HEADER + 14.0 - self.scroll,
-            colors, hits: Vec::new(), hovered: self.hovered, open: self.open, progress: self.progress,
+            colors, hits: Vec::new(), hovered: self.hovered, open: self.open, progress: self.progress, height, favorites: &self.favorites, typing: self.typing.as_ref(),
         };
         panel.p.fill(Rect::new(left, 0.0, PANEL, height), 0.0, colors.panel, 1.0);
 
         // Judul halaman didaftarkan lebih dulu supaya menang atas isi yang tergulir di bawahnya
         // Enam judul hanya muat kalau sedikit lebih kecil
-        let (pages, size, gap): (&[&str], f32, f32) = if self.camera { (&CAMERA_PAGES, 16.0, 19.0) } else { (&PAGES, 18.0, 24.0) };
+        let (pages, size, gap): (&[&str], f32, f32) = if self.camera { (&CAMERA_PAGES, 13.5, 15.0) } else { (&PAGES, 16.0, 17.0) };
         let page = if self.camera { self.page.checked_sub(1) } else { Some(self.page) };
         let mut x = panel.x;
         let mut tabs = Vec::new();
-        for (i, name) in pages.iter().enumerate().filter(|_| settings.guided) {
+        for (i, name) in pages.iter().enumerate().filter(|_| guided) {
             let width = panel.p.fonts_width(t(name), Font::Mincho, Weight::Medium, size);
             tabs.push((x, width));
             panel.hits.push((Rect::new(x - 10.0, 12.0, width + 20.0, HEADER - 16.0), Action::Page(i)));
@@ -369,10 +435,14 @@ impl Control {
 
         panel.x += self.slide;
         match page {
+            _ if self.tap.is_some() => panel.taps(self.tap.as_ref().unwrap(), view),
             _ if !settings.guided => panel.tutorial(self.step, settings, view, self.camera),
             None => panel.camera(settings, view),
             Some(0) => {
                 panel.themes(settings, &self.thumbnails.1, thumbnail);
+                if !self.camera {
+                    panel.favorites(settings);
+                }
                 // Memilih mode berarti efek kameranya dimatikan
                 panel.options("Mode lirik", Mode::ALL, settings.mode, Mode::label, |s, v| (s.mode, s.effect) = (v, Effect::Off));
                 panel.rule();
@@ -446,17 +516,25 @@ impl Control {
                     Source::Demo => "Lagu buatan kami untuk mencoba tampilan, tanpa suara.",
                 });
                 panel.y += 8.0;
-                panel.slider("Geser waktu", settings.timing, (-5.0, 5.0, 0.1), " dtk", |s, v| s.timing = v);
+                let has_song = !view.key.is_empty() && view.player != Player::Demo;
+                if has_song {
+                    panel.slider("Geser lagu ini", settings.song_shift, (-5.0, 5.0, 0.1), " dtk", |s, v| s.song_shift = v);
+                }
+                panel.slider("Geser semua", settings.timing, (-5.0, 5.0, 0.1), " dtk", |s, v| s.timing = v);
                 panel.hint("Ke kanan jika lirik terlambat, ke kiri jika terlalu cepat.");
-                panel.hint("Bisa juga dengan Ctrl+Alt+titik dan Ctrl+Alt+koma.");
+                panel.hint("Untuk lagu ini saja: Ctrl+Alt+titik dan Ctrl+Alt+koma.");
+                panel.y += 8.0;
+                panel.switch("Romaji", settings.romaji, |s| s.romaji = !s.romaji);
+                panel.hint("Cara baca lirik Jepang, tampil kecil di bawahnya.");
                 panel.rule();
-                panel.ai(settings, view.ai);
+                panel.own_lyrics(view, has_song);
                 panel.rule();
                 if settings.mode != Mode::Compact {
                     panel.switch("Intro judul lagu", settings.intro, |s| s.intro = !s.intro);
                 }
                 panel.link("Kembalikan semua pengaturan ke awal", if self.camera { Settings::reset_camera } else { Settings::reset });
             }
+            Some(SHELF) => panel.shelf(settings, view, &self.tunes, &self.lists, self.list, self.all_songs, &self.search, &self.news),
             _ => {
                 panel.options("Bahasa", Language::ALL, settings.language, Language::label, |s, v| s.language = v);
                 panel.link_to("Buat pintasan di desktop", Command::AddShortcut);
@@ -469,7 +547,7 @@ impl Control {
             }
         }
 
-        if settings.guided {
+        if guided {
             panel.p.fill(Rect::new(left, 0.0, PANEL, HEADER), 0.0, colors.panel, 1.0);
         }
         for (i, (x, width)) in tabs.into_iter().enumerate() {
@@ -479,7 +557,7 @@ impl Control {
                 self.line_to = [x, width];
             }
         }
-        if settings.guided {
+        if guided {
             let [x, width] = *self.line.get_or_insert(self.line_to);
             panel.p.fill(Rect::new(x, 52.0, width, 2.0), 0.0, colors.accent, 1.0);
         } else {
@@ -526,7 +604,13 @@ impl Control {
         if self.opening.take().is_some() {
             return Outcome::Page; // Klik melewati layar pembuka
         }
-        let Some(index) = self.find(x, y) else { return Outcome::Nothing };
+        let index = self.find(x, y);
+        // Mengklik di tempat lain berarti selesai mengetik nama
+        if let Some((Field::Favorite(_), _)) = &self.typing {
+            return Outcome::Command(Command::NameFavorite);
+        }
+        self.typing = None;
+        let Some(index) = index else { return Outcome::Page };
         match &self.hits[index].action {
             Action::Edit(edit) => {
                 edit(settings);
@@ -576,6 +660,27 @@ impl Control {
             Action::Seek => Outcome::Command(Command::Seek(amount as f64 * view.duration)),
             _ => Outcome::Nothing,
         }
+    }
+
+    /// Satu huruf dari papan tombol. Mengembalikan `None` kalau tidak sedang mengetik.
+    pub fn type_letter(&mut self, letter: char) -> Option<Outcome> {
+        let (field, text) = self.typing.as_mut()?;
+        match letter {
+            '\r' | '\u{1b}' => {
+                if *field != Field::Search {
+                    return Some(Outcome::Command(Command::NameFavorite));
+                }
+                self.typing = None;
+            }
+            '\u{8}' => { text.pop(); }
+            letter if letter.is_control() => return Some(Outcome::Nothing),
+            letter => if text.chars().count() < 60 { text.push(letter) },
+        }
+        if let Some((Field::Search, text)) = &self.typing {
+            self.search = text.clone();
+            return Some(Outcome::Command(Command::OpenList(self.list)));
+        }
+        Some(Outcome::Page)
     }
 
     pub fn release(&mut self) {
@@ -657,10 +762,10 @@ fn middle(image: &Pixmap, height: u32) -> Pixmap {
 
 fn status_text(view: &View) -> String {
     let status = match view.status {
-        Status::Missing | Status::Plain if matches!(view.ai, Ai::Listening(_)) => "AI sedang mendengarkan lagunya",
-        Status::Ai => "Lirik AI, bisa salah dengar",
+        _ if view.broken => return t("Berkas ini tidak bisa diputar di Windows").into(),
         Status::Idle => return t("Putar lagu di Spotify atau YouTube Music.").into(),
         Status::Loading => "Mencari lirik...",
+        Status::Own => "Lirik Anda sendiri",
         Status::Synced if view.word_sync => "Lirik tersinkron per kata",
         Status::Synced => "Lirik tersinkron",
         Status::Near => "Lirik dari versi lain, bisa meleset",
@@ -675,6 +780,7 @@ fn status_text(view: &View) -> String {
         Player::YouTube => "dari YouTube Music",
         Player::Browser => "dari browser",
         Player::Other => "dari pemutar lain",
+        Player::Own => "dari koleksi Anda",
         Player::Demo => "lagu contoh tanpa suara",
     };
     format!("{}, {}", t(status), t(player))
@@ -691,6 +797,10 @@ struct Panel<'a> {
     hovered: Option<usize>,
     open: Option<&'static str>,
     progress: f32,
+    /// Tinggi jendela, supaya daftar yang panjang hanya digambar di bagian yang terlihat.
+    height: f32,
+    favorites: &'a [Favorite],
+    typing: Option<&'a (Field, String)>,
 }
 
 const ROW: f32 = 34.0;
@@ -787,6 +897,234 @@ impl Panel<'_> {
         }
     }
 
+    /// Deretan perintah berupa teks, turun ke baris berikutnya kalau tidak muat.
+    fn commands(&mut self, name: &str, all: &[(&str, Command)]) {
+        self.name(name);
+        let mut x = self.x + VALUES;
+        for (label, command) in all {
+            let width = self.p.width(label, 14.0);
+            if x + width > self.x + self.width {
+                x = self.x + VALUES;
+                self.y += 30.0;
+            }
+            self.word(label, x, self.y, false);
+            self.hits.push((Rect::new(x - 9.0, self.y, width + 18.0, 30.0), Action::Command(*command)));
+            x += width + 18.0;
+        }
+        self.y += ROW;
+    }
+
+    /// Kotak ketikan: tulisannya dan garis penunjuk di ujungnya.
+    fn typed(&mut self, text: &str, x: f32, limit: f32) {
+        self.p.text_in(text, x, self.y + 7.0, limit, 14.0, Font::Kaku, Weight::Normal, self.colors.ink);
+        let width = self.p.fonts_width(text, Font::Kaku, Weight::Normal, 14.0).min(limit);
+        self.p.fill(Rect::new(x + width + 1.0, self.y + 7.0, 1.5, 17.0), 0.0, self.colors.accent, 1.0);
+        self.p.fill(Rect::new(x, self.y + 28.0, limit, 1.0), 0.0, self.colors.line, 1.0);
+    }
+
+    /// Tampilan yang disimpan pengguna.
+    fn favorites(&mut self, settings: &Settings) {
+        self.name("Favorit");
+        let (all, typing) = (self.favorites, self.typing);
+        let left = self.x + VALUES;
+        let mut x = left;
+        let mut active = None;
+        for (i, favorite) in all.iter().enumerate() {
+            if let Some((Field::Favorite(at), text)) = typing.filter(|typing| typing.0 == Field::Favorite(i)) {
+                if x > left {
+                    self.y += 31.0;
+                }
+                if text.is_empty() {
+                    // Nama sementaranya dipakai kalau tidak mengetik apa-apa
+                    self.p.text(&favorite.name, left + 6.0, self.y + 7.0, 14.0, Font::Kaku, Weight::Normal, self.colors.soft);
+                }
+                self.typed(text, left, self.width - VALUES);
+                (x, active) = (self.x + self.width, Some(*at));
+                continue;
+            }
+            let width = self.p.fonts_width(&favorite.name, Font::Kaku, Weight::Normal, 14.0).min(self.width - VALUES);
+            if x + width > self.x + self.width {
+                x = left;
+                self.y += 30.0;
+            }
+            let on = favorite.is_active(settings);
+            let color = self.tone(on);
+            self.p.text_in(&favorite.name, x, self.y + 7.0, width + 1.0, 14.0, Font::Kaku, Weight::Normal, color);
+            if on {
+                self.p.fill(Rect::new(x, self.y + 27.0, width, 1.5), 0.0, color, 1.0);
+                active = Some(i);
+            }
+            self.hits.push((Rect::new(x - 9.0, self.y, width + 18.0, 30.0), Action::Command(Command::UseFavorite(i))));
+            x += width + 18.0;
+        }
+        if !all.is_empty() {
+            self.y += ROW - 3.0;
+        }
+        match active {
+            Some(i) => self.commands("", &[("Ganti nama", Command::RenameFavorite(i)), ("Hapus", Command::RemoveFavorite(i))]),
+            None => self.commands("", &[("Simpan tampilan sekarang", Command::SaveFavorite)]),
+        }
+        self.rule();
+    }
+
+    /// Lirik dari pengguna sendiri untuk lagu yang sedang diputar.
+    fn own_lyrics(&mut self, view: &View, has_song: bool) {
+        if !has_song {
+            self.name("Lirik sendiri");
+            self.y += self.p.paragraph("Putar satu lagu dulu. Sesudah itu liriknya bisa Anda isi sendiri di sini.", self.x + VALUES, self.y + 7.0, self.width - VALUES, 13.0, self.colors.soft) + 16.0;
+            return;
+        }
+        let mut all = vec![("Pilih berkas .lrc", Command::ChooseLyrics), ("Tempel teks lirik", Command::PasteLyrics)];
+        if !view.plain.is_empty() {
+            all.insert(0, ("Ketuk lirik dari LRCLIB", Command::SyncPlain));
+        }
+        if view.status == Status::Own {
+            all.push(("Hapus lirik ini", Command::RemoveLyrics));
+        }
+        self.commands("Lirik sendiri", &all);
+        let about = if view.plain.is_empty() { "Salin dulu teks liriknya, lalu tekan Tempel. Waktunya diisi dengan mengetuk spasi mengikuti lagu." } else { "Lirik lagu ini sudah ada, tetapi belum punya waktu. Ketuk spasi mengikuti lagunya supaya sinkron." };
+        self.y += self.p.paragraph(about, self.x + VALUES, self.y, self.width - VALUES, 12.0, self.colors.soft) + 8.0;
+    }
+
+    /// Memberi waktu pada setiap baris dengan mengetuk spasi.
+    fn taps(&mut self, tap: &Tap, view: &View) {
+        self.y -= HEADER - 24.0;
+        self.p.text(t("Ketuk mengikuti lagunya"), self.x, self.y, 23.0, Font::Mincho, Weight::Medium, self.colors.ink);
+        self.y += 40.0;
+        let at = tap.times.len();
+        let help = if tap.is_done() { "Semua baris sudah punya waktu. Tekan Simpan, lalu putar lagunya dari awal." } else { "Putar lagunya dari awal. Tekan spasi tepat saat baris yang berwarna mulai dinyanyikan." };
+        self.y += self.p.paragraph(help, self.x, self.y, self.width, 14.0, self.colors.soft) + 14.0;
+        self.p.fill(Rect::new(self.x, self.y, self.width, 2.0), 0.0, self.colors.line, 1.0);
+        self.p.fill(Rect::new(self.x, self.y, self.width * at as f32 / tap.lines.len() as f32, 2.0), 0.0, self.colors.accent, 1.0);
+        self.y += 22.0;
+        for i in at.saturating_sub(3)..(at + 6).min(tap.lines.len()) {
+            let now = i == at;
+            let time = tap.times.get(i).map_or(String::new(), |time| format!("{}:{:04.1}", (time / 60.0) as u32, time % 60.0));
+            self.p.text(&time, self.x, self.y + if now { 5.0 } else { 2.0 }, 13.0, Font::Kaku, Weight::Normal, self.colors.soft);
+            let (size, color) = if now { (21.0, self.colors.accent) } else if i < at { (15.0, self.colors.soft) } else { (15.0, self.colors.ink) };
+            self.p.text_in(&tap.lines[i], self.x + 62.0, self.y, self.width - 62.0, size, Font::Kaku, if now { Weight::Bold } else { Weight::Normal }, color);
+            self.y += if now { 40.0 } else { 30.0 };
+        }
+        self.y += 10.0;
+        self.rule();
+        let mut all = Vec::new();
+        if !tap.is_done() {
+            all.push(("Ketuk (spasi)", Command::TapLine));
+        }
+        if at > 0 {
+            all.push(("Mundur satu", Command::UndoTap));
+            all.push(("Simpan", Command::SaveTaps));
+        }
+        all.push(("Batal", Command::CancelTaps));
+        let mut x = self.x;
+        for (i, (label, command)) in all.into_iter().enumerate() {
+            let width = self.word(label, x, self.y, i == 0);
+            self.hits.push((Rect::new(x - 9.0, self.y, width + 18.0, 34.0), Action::Command(command)));
+            x += width + 26.0;
+        }
+        self.y += ROW + 6.0;
+        if !view.playing {
+            self.y += self.p.paragraph("Lagunya sedang berhenti. Putar dulu di pemutarnya.", self.x, self.y, self.width, 13.0, self.colors.soft);
+        }
+    }
+
+    /// Koleksi lagu milik pengguna dan daftar putarnya.
+    #[allow(clippy::too_many_arguments)]
+    fn shelf(&mut self, settings: &Settings, view: &View, tunes: &[Tune], lists: &[(String, usize)], list: Option<usize>, all: usize, search: &str, news: &str) {
+        self.commands("Tambah", &[("Lagu", Command::AddSongs), ("Satu folder", Command::AddFolder), ("Playlist", Command::ImportPlaylist)]);
+        if all == 0 && lists.is_empty() {
+            self.y += 6.0;
+            self.topic("Lagu Anda, tanpa internet", "Tambahkan berkas musik yang sudah Anda punya: MP3, M4A, FLAC, atau WAV. Bisa juga ditarik ke jendela ini. Utakaze memutarnya langsung dari tempatnya, dan liriknya disimpan supaya tetap tampil saat offline.");
+            self.topic("Playlist dari Spotify", "Di halaman akun Spotify, buka Pengaturan privasi, lalu minta unduhan data Anda. Pilih Playlist1.json dari unduhan itu di sini. Yang masuk hanya daftar judulnya, karena Spotify mengunci berkas lagunya. Judul yang berkasnya Anda punya langsung bisa diputar.");
+            self.topic("Playlist lain", "Berkas M3U, CSV, dan teks berisi Penyanyi - Judul juga bisa dibaca.");
+            return self.told(news);
+        }
+        self.told(news);
+        let count = |count: usize| format!("{count} {}", t("lagu"));
+        let shown = list.and_then(|i| lists.get(i)).map_or_else(|| format!("{} ({})", t("Semua lagu"), count(all)), |(name, songs)| format!("{name} ({})", count(*songs)));
+        if self.select("Daftar", &shown, None) {
+            let rows = std::iter::once((None, t("Semua lagu").to_string(), all)).chain(lists.iter().enumerate().map(|(i, (name, songs))| (Some(i), name.clone(), *songs)));
+            for (i, name, songs) in rows {
+                let color = self.tone(list == i);
+                self.p.text_in(&name, self.x + VALUES, self.y + 7.0, self.width - VALUES - 80.0, 14.0, Font::Kaku, Weight::Normal, color);
+                let songs = count(songs);
+                let width = self.p.fonts_width(&songs, Font::Kaku, Weight::Normal, 12.0);
+                self.p.text(&songs, self.x + self.width - width, self.y + 8.0, 12.0, Font::Kaku, Weight::Normal, self.colors.soft);
+                self.hits.push((Rect::new(self.x + VALUES - 8.0, self.y, self.width - VALUES + 8.0, 30.0), Action::Command(Command::OpenList(i))));
+                self.y += 30.0;
+            }
+            self.y += 6.0;
+        }
+        self.name("Cari");
+        let typing = self.typing.is_some_and(|typing| typing.0 == Field::Search);
+        if typing {
+            self.typed(search, self.x + VALUES, self.width - VALUES - 60.0);
+        } else {
+            let color = if search.is_empty() { self.tone(false) } else { self.colors.accent };
+            self.p.text_in(if search.is_empty() { t("Judul atau penyanyi") } else { search }, self.x + VALUES, self.y + 7.0, self.width - VALUES - 60.0, 14.0, Font::Kaku, Weight::Normal, color);
+        }
+        self.hits.push((Rect::new(self.x + VALUES - 8.0, self.y, self.width - VALUES - 60.0, 31.0), Action::Command(Command::Search)));
+        if !search.is_empty() {
+            let width = self.p.width("Hapus", 14.0);
+            self.word("Hapus", self.x + self.width - width, self.y, false);
+            self.hits.push((Rect::new(self.x + self.width - width - 8.0, self.y, width + 8.0, 31.0), Action::Command(Command::ClearSearch)));
+        }
+        self.y += ROW + 2.0;
+        self.switch("Acak", settings.shuffle, |s| s.shuffle = !s.shuffle);
+        self.options("Ulangi", Repeat::ALL, settings.repeat, Repeat::label, |s, v| s.repeat = v);
+        self.slider("Volume", settings.volume, (0.0, 100.0, 1.0), "%", |s, v| s.volume = v);
+        self.rule();
+        let missing = tunes.iter().filter(|tune| tune.file.is_empty()).count();
+        if missing > 0 {
+            let text = format!("{missing} {}", t("lagu belum ada berkasnya. Tambahkan berkasnya kalau Anda punya, dan daftarnya terisi sendiri."));
+            self.y += self.p.paragraph(&text, self.x, self.y, self.width, 12.0, self.colors.soft) + 8.0;
+        }
+        if tunes.is_empty() {
+            self.y += self.p.paragraph("Tidak ada lagu yang cocok.", self.x, self.y, self.width, 13.0, self.colors.soft) + 8.0;
+        }
+        for (i, tune) in tunes.iter().enumerate() {
+            // Daftarnya bisa ribuan, jadi yang tidak terlihat dilewati
+            if self.y > -46.0 && self.y < self.height {
+                let playing = !tune.file.is_empty() && tune.file == view.file;
+                let removable = list.is_none();
+                let hovered = self.hovered == Some(self.hits.len()) || removable && self.hovered == Some(self.hits.len() + 1);
+                let color = if tune.file.is_empty() { self.colors.soft } else if playing { self.colors.accent } else { self.colors.ink };
+                let limit = self.width - if removable { 62.0 } else { 0.0 };
+                if hovered && !tune.file.is_empty() {
+                    self.p.fill(Rect::new(self.x - 12.0, self.y, 2.0, 38.0), 0.0, self.colors.accent, 1.0);
+                }
+                self.p.text_in(&tune.title, self.x, self.y + 2.0, limit, 14.5, Font::Kaku, if playing { Weight::Medium } else { Weight::Normal }, color);
+                let artist = if tune.file.is_empty() { format!("{}{}{}", tune.artist, if tune.artist.is_empty() { "" } else { ", " }, t("belum ada berkasnya")) } else { tune.artist.clone() };
+                self.p.text_in(&artist, self.x, self.y + 21.0, limit, 12.0, Font::Kaku, Weight::Normal, self.colors.soft);
+                if removable {
+                    // Didaftarkan lebih dulu, supaya menang atas barisnya
+                    let width = self.p.width("Hapus", 12.0);
+                    if hovered {
+                        self.p.label("Hapus", self.x + self.width - width, self.y + 12.0, 12.0, self.colors.soft);
+                    }
+                    self.hits.push((Rect::new(self.x + self.width - width - 8.0, self.y, width + 8.0, 42.0), Action::Command(Command::RemoveTune(i))));
+                }
+                self.hits.push((Rect::new(self.x - 8.0, self.y, self.width + 8.0, 43.0), Action::Command(Command::PlayTune(i))));
+            }
+            self.y += 44.0;
+        }
+        self.y += 6.0;
+        match list {
+            Some(i) => self.link_to("Hapus playlist ini dari koleksi", Command::RemoveList(i)),
+            None => self.hint_left("Menghapus dari koleksi tidak menghapus berkasnya di komputer."),
+        }
+    }
+
+    fn told(&mut self, news: &str) {
+        if !news.is_empty() {
+            self.y += self.p.paragraph(news, self.x + VALUES, self.y, self.width - VALUES, 13.0, self.colors.accent) + 10.0;
+        }
+    }
+
+    fn hint_left(&mut self, text: &str) {
+        self.y += self.p.paragraph(text, self.x, self.y, self.width, 12.0, self.colors.soft) + 6.0;
+    }
+
     /// Halaman Kamera: pilihan kamera dan penataan lirik di sekitar orang.
     fn camera(&mut self, settings: &Settings, view: &View) {
         let chosen = view.cameras.iter().find(|(id, _)| *id == settings.camera).map(|(_, name)| name.as_str());
@@ -803,9 +1141,14 @@ impl Panel<'_> {
             self.y += 6.0;
         }
         self.y += self.p.paragraph(view.camera.message(), self.x + VALUES, self.y + 1.0, self.width - VALUES, 12.0, self.colors.soft) + 6.0;
+        self.options("Bentuk", Shape::ALL, settings.shape, Shape::label, |s, v| s.shape = v);
+        if settings.shape == Shape::Tall {
+            self.hint("Siap untuk TikTok, Reels, dan Shorts.");
+        }
         self.switch("Cermin", settings.mirror, |s| s.mirror = !s.mirror);
         self.slider("Zoom", settings.camera_zoom, (1.0, 4.0, 0.1), "x", |s, v| s.camera_zoom = v);
         self.rule();
+        self.favorites(settings);
         self.folded("Efek", Effect::ALL, settings.effect, Effect::label, |s, v| s.effect = v);
         self.hint(match settings.effect {
             Effect::Off => "Lirik memakai mode di halaman Tampilan.",
@@ -826,7 +1169,7 @@ impl Panel<'_> {
             Effect::Tape => "Lirik berjalan di pita yang melintang di depan dan belakang.",
             Effect::Balloons => "Setiap kata menjadi balon yang talinya Anda pegang.",
             Effect::Constellation => "Kata menjadi bintang yang tersambung di atas kepala.",
-            Effect::Game => "Wajah dibidik, darah berkurang, dan kata menghantam layar.",
+            Effect::Game => "Wajah dibidik, dan kata menghantam layar.",
             Effect::Neon => "Lampu neon di dinding yang menyala kata demi kata.",
             Effect::Echo => "Kata besar yang garis luarnya menggema di belakang.",
         });
@@ -920,8 +1263,8 @@ impl Panel<'_> {
         self.options("Kualitas", Quality::ALL, settings.quality, Quality::label, |s, v| s.quality = v);
         self.hint(match settings.quality {
             Quality::Light => "Pas seukuran jendela, paling ringan.",
-            Quality::Hd => "1280 x 720 piksel.",
-            Quality::Full => "1920 x 1080 piksel, untuk komputer yang kuat.",
+            Quality::Hd => match settings.shape { Shape::Wide => "1280 x 720 piksel.", Shape::Tall => "720 x 1280 piksel.", Shape::Square => "720 x 720 piksel." },
+            Quality::Full => match settings.shape { Shape::Wide => "1920 x 1080 piksel, untuk komputer yang kuat.", Shape::Tall => "1080 x 1920 piksel, untuk komputer yang kuat.", Shape::Square => "1080 x 1080 piksel, untuk komputer yang kuat." },
         });
         self.options("Hitung mundur", Timer::ALL, settings.timer, Timer::label, |s, v| s.timer = v);
         self.options("Suara video", Sound::ALL, settings.sound, Sound::label, |s, v| s.sound = v);
@@ -1191,24 +1534,6 @@ impl Panel<'_> {
         self.y += ROW;
     }
 
-    fn ai(&mut self, settings: &Settings, now: Ai) {
-        self.switch("Lirik AI (beta)", settings.ai_lyrics, |s| s.ai_lyrics = !s.ai_lyrics);
-        let text = match now {
-            _ if !settings.ai_lyrics => t("Modelnya diunduh sekali saat dinyalakan, sekitar 57 MB.").to_string(),
-            Ai::Waiting => t("Menunggu lagu yang tidak punya lirik.").into(),
-            Ai::Downloading => t("Mengunduh modelnya, sekitar 57 MB...").into(),
-            Ai::Failed => t("Modelnya gagal diunduh. Dicoba lagi beberapa menit lagi.").into(),
-            Ai::Banned => t("Spotify melarang lagunya diolah AI. Putar lagunya di YouTube Music.").into(),
-            Ai::Listening(part) => format!("{} {part}%. {}", t("Sudah didengar"), t("Liriknya tampil saat lagunya diulang.")),
-            Ai::Done => t("Selesai didengar. Kata-katanya bisa saja keliru.").into(),
-        };
-        let about = t("Untuk lagu tanpa lirik. AI mendengarkan lagunya di komputer ini.");
-        for text in [about, &text] {
-            self.y += self.p.paragraph(text, self.x + VALUES, self.y, self.width - VALUES, 12.0, self.colors.soft) + 4.0;
-        }
-        self.y += 6.0;
-    }
-
     fn updates(&mut self, now: &Update, automatic: bool) {
         self.rule();
         self.switch("Update otomatis", automatic, |s| s.updates = !s.updates);
@@ -1316,6 +1641,18 @@ pub(crate) mod tests {
                     (control.page, control.step) = (page.min(count - 1), page.saturating_sub(count));
                     control.draw(&View { player: Player::Demo, ..Default::default() }, &settings);
                     }
+                    // Koleksi, lirik sendiri, favorit, dan mengetuk
+                    let song = Tune { title: "Xyz".into(), ..Default::default() };
+                    let states = [Status::Own, Status::Plain, Status::Missing];
+                    for (i, status) in states.into_iter().enumerate() {
+                        control.open = Some("Daftar");
+                        (control.tunes, control.lists, control.all_songs) = (vec![song.clone(); i], vec![("Abc".into(), 3)], 1);
+                        control.favorites = vec![Favorite::new("Abc".into(), &settings); i];
+                        control.search = ["", "xyz", ""][i].into();
+                        control.tap = [None, Tap::new("Xyz"), Some(Tap { lines: vec!["Xyz".into()], times: vec![1.0] })][i].clone().filter(|_| page % 2 == 0);
+                        control.draw(&View { player: Player::Own, key: "x".into(), status, playing: i == 1, broken: i == 2, plain: std::sync::Arc::new(["", "Xyz", ""][i].into()), ..Default::default() }, &Settings { shape: Shape::ALL[i], quality: Quality::ALL[1 + page % 2], ..settings.clone() });
+                    }
+                    (control.tap, control.favorites) = (None, Vec::new());
                     if camera && page == 0 {
                         control.draw(&View::default(), &Settings { language, effect: Effect::Wall, ..Default::default() });
                         for (i, effect) in Effect::ALL.iter().enumerate() {
@@ -1331,7 +1668,7 @@ pub(crate) mod tests {
         };
         // Nama diri dan istilah yang memang sama di kedua bahasa
         let same = ["Zen Maru", "Zen Kaku", "Shippori", "Segoe UI", "Georgia", "Font", "Normal", "Floating", "Cinematic", "Compact", "Utakaze", "Camera", "Halo", "Spiral", "Atom", "Tornado", "Bubble chat", "Filter", "Pastel", "Film", "Noir", "Polaroid", "Scrapbook", "Mint", "Color grading", "Headphone", "HD", "Full HD", "Sakura",
-            "Lavender", "Aurora", "Splash", "Neon", "Domino", "Puzzle", "Matcha", "Mint", "Retro", "Music edit", "Hype", "Error 404", "Glitch", "Zoom", "Shake", "Spotify", "YouTube Music", "Indonesia", "English", "Love", "Drama"];
+            "Lavender", "Aurora", "Splash", "Neon", "Domino", "Puzzle", "Matcha", "Mint", "Retro", "Music edit", "Hype", "Error 404", "Glitch", "Zoom", "Shake", "Spotify", "YouTube Music", "Indonesia", "English", "Love", "Drama", "Volume", "Playlist", "Romaji"];
         let (indonesian, english) = (draw_all(Language::Indonesia), draw_all(Language::English));
         crate::language::set(Language::Indonesia);
         for text in english {
@@ -1346,6 +1683,7 @@ pub(crate) mod tests {
             let mut settings = Settings { mode: *mode, ..Default::default() };
             let mut control = Control::new(800, 4000, 1.0);
             control.own_fonts = vec!["Font Saya.ttf".into()];
+            (control.tunes, control.all_songs) = (vec![Tune { title: "A".into(), file: "a".into(), ..Default::default() }; 3], 3);
             let view = View { player: Player::Demo, duration: 60.0, ..Default::default() };
             for page in 0..PAGES.len() + DONE {
             for open in [None, Some("Preset warna"), Some("Elemen"), Some("Font"), Some("Preset gerak"), Some("Animasi")] {

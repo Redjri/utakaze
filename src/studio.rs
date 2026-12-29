@@ -1,6 +1,6 @@
 //! Mengolah satu gambar kamera dari awal sampai siap dipakai: ukuran, orang, wajah,
 //! aksesori, lalu warnanya.
-use crate::{look::{cut_green, Look, Style}, person::{head::Heads, Detector, Person}, settings::Backdrop, stage::{develop, Photo}, wear::{Outfit, Wardrobe}};
+use crate::{look::{cut_green, Look, Style}, person::{head::Heads, Detector, Person}, settings::{Backdrop, Shape}, stage::{crop, develop, Photo}, wear::{Outfit, Wardrobe}};
 
 /// Yang diminta pengguna untuk setiap gambar.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -12,6 +12,7 @@ pub struct Order {
     /// Titik yang diperbesar, 0 sampai 1 dari kiri dan atas gambar aslinya.
     pub aim: (f32, f32),
     pub detect: bool,
+    pub shape: Shape,
     /// Latarnya layar hijau, misalnya dari aplikasi avatar.
     pub green: bool,
     pub outfit: Outfit,
@@ -37,11 +38,12 @@ impl Darkroom {
         let wanted = order.zoom.max(1.0);
         let now = self.zoom.max(1.0);
         self.zoom = if (wanted - now).abs() < 0.01 { wanted } else { now + (wanted - now) * 0.3 };
+        let (whole, source) = (source, crop(source, order.shape));
         // Memperbesar berarti hanya memakai sebagian gambarnya
         let part = |length: usize| ((length as f32 / self.zoom).round() as usize).clamp(1, length);
         let cut = (part(source.0), part(source.1));
         let start = |aim: f32, length: usize, part: usize| ((aim * length as f32 - part as f32 / 2.0).max(0.0) as usize).min(length - part);
-        let (left, top) = (start(order.aim.0, source.0, cut.0), start(order.aim.1, source.1, cut.1));
+        let (left, top) = (start(if self.zoom > 1.0 || whole.0 > source.0 { order.aim.0 } else { 0.5 }, whole.0, cut.0), start(order.aim.1, whole.1, cut.1));
         let (row, source) = (|y: usize| &row(y + top)[left..left + cut.0], cut);
         let (mut pixels, mut cover) = self.spare.take().unwrap_or_default();
         develop(row, source, order.size, order.mirror, &mut pixels);
@@ -78,6 +80,20 @@ impl Darkroom {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tall_pictures_come_from_the_middle() {
+        let rows: Vec<Vec<u32>> = (0..90).map(|_| (0..160).map(|x| if (55..105).contains(&x) { 0xffffffff } else { 0xff000000 }).collect()).collect();
+        for (camera, short) in [((1280, 720), 720), ((1920, 1080), 1080)] {
+            for shape in [Shape::Tall, Shape::Square] {
+                let wanted = crate::stage::shaped(short, shape);
+                assert_eq!(crate::stage::fit(crop(camera, shape), wanted), wanted);
+            }
+        }
+        let order = Order { size: (50, 88), aim: (0.5, 0.36), shape: Shape::Tall, ..Default::default() };
+        let photo = Darkroom::default().process(|y| &rows[y], (160, 90), &order);
+        assert!(photo.pixels.iter().all(|p| *p == 0xffffffff) && photo.width == 50);
+    }
 
     #[test]
     fn zoom_glides_to_the_middle_of_the_picture() {

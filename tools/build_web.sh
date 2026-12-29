@@ -8,7 +8,7 @@ OUT=docs/camera
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 find $OUT -maxdepth 1 -type f -delete
 mkdir -p $OUT/fonts
-cp android/web/* $OUT/
+cp android/web/* assets/reading/* $OUT/
 cp android/core/target/wasm32-unknown-unknown/release/utakaze_phone.wasm $OUT/utakaze.wasm
 cp assets/fonts/{zen-kaku-gothic-new,anton,pacifico,caveat,bangers,permanent-marker,press-start-2p}-*.ttf assets/fonts/shippori-mincho-600.ttf assets/fonts/LICENSE-shippori-mincho.txt assets/fonts/LICENSE-{zen-kaku-gothic-new,anton,pacifico,caveat,bangers,permanent-marker,press-start-2p}.txt $OUT/fonts/
 rsvg-convert -w 512 -h 512 assets/icon/utakaze.svg -o $OUT/icon-512.png

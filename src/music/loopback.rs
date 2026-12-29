@@ -1,7 +1,6 @@
 //! Mendengarkan suara yang keluar dari komputer untuk mencari beat.
-//! Suaranya hanya dianalisis saat itu juga: tidak direkam ke berkas atau dikirim.
+//! Suaranya hanya dianalisis saat itu juga: tidak direkam, disimpan, atau dikirim.
 use super::beat::{BassMeter, BeatTracker};
-use crate::ai::Resampler;
 use std::{sync::{atomic::{AtomicBool, Ordering}, Arc}, thread, time::{Duration, Instant}};
 use windows::{
     core::Result,
@@ -14,12 +13,7 @@ use windows::{
 pub enum Heard {
     Beat(f32),
     Working(bool),
-    /// Suara 16 kHz selama seperempat detik, untuk Lirik AI.
-    Sound(Vec<f32>),
 }
-
-/// Lirik AI sedang membutuhkan suaranya.
-pub static SOUND: AtomicBool = AtomicBool::new(false);
 
 /// Berhenti sendiri saat `wanted` menjadi false.
 pub fn listen(wanted: Arc<AtomicBool>, send: impl Fn(Heard) + Send + 'static) {
@@ -55,7 +49,6 @@ unsafe fn capture(wanted: &AtomicBool, send: &impl Fn(Heard)) -> Result<()> {
     send(Heard::Working(true));
 
     let (mut meter, mut tracker) = (BassMeter::new(rate), BeatTracker::default());
-    let (mut resampler, mut sound) = (Resampler::new(rate), Vec::new());
     let clock = Instant::now();
     let mut checked = Instant::now();
     while wanted.load(Ordering::Relaxed) {
@@ -73,7 +66,6 @@ unsafe fn capture(wanted: &AtomicBool, send: &impl Fn(Heard)) -> Result<()> {
             let count = frames as usize * channels;
             let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0;
             let now = clock.elapsed().as_secs_f64();
-            let wants_sound = SOUND.load(Ordering::Relaxed);
             for frame in 0..frames as usize {
                 let sample = if silent || data.is_null() {
                     0.0
@@ -84,9 +76,6 @@ unsafe fn capture(wanted: &AtomicBool, send: &impl Fn(Heard)) -> Result<()> {
                     let samples = std::slice::from_raw_parts(data as *const f32, count);
                     samples[frame * channels..][..channels].iter().map(|s| *s as f64).sum::<f64>()
                 };
-                if wants_sound {
-                    resampler.push((sample / channels as f64) as f32, &mut sound);
-                }
                 if let Some(level) = meter.push(sample / channels as f64) {
                     let time = now - (frames as usize - frame) as f64 / rate;
                     if let Some(strength) = tracker.process(level, time) {
@@ -95,11 +84,6 @@ unsafe fn capture(wanted: &AtomicBool, send: &impl Fn(Heard)) -> Result<()> {
                 }
             }
             reader.ReleaseBuffer(frames)?;
-            if !wants_sound {
-                sound.clear();
-            } else if sound.len() >= 4000 {
-                send(Heard::Sound(std::mem::take(&mut sound)));
-            }
         }
     }
     client.Stop()

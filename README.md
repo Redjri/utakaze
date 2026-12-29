@@ -64,23 +64,30 @@ Four themes change the settings window, its colors and its icon: **Relax**, **Du
 
 ![Changing the theme, element, motion and font in Utakaze](docs/images/settings-en.gif)
 
-### AI lyrics (beta)
-
-For songs that have no lyrics on LRCLIB. Turn it on in the **Song** page of the settings, in Utakaze or Utakaze Camera on Windows.
-
-1. The first time you turn it on, its model is downloaded once (about 57 MB).
-2. Play the song. AI listens to it on your computer and writes down the words with their times.
-3. Play the song again, and the lyrics appear in sync. They are saved, so next time they are there from the start.
-
-It can mishear words, especially with loud music, fast singing or many voices, and it also hears other sounds playing on your computer. It uses more memory and processor power while it listens, and is off unless you turn it on. **Songs in the Spotify app are not listened to**, because [Spotify does not allow](https://developer.spotify.com/policy) its content to be put into an AI model. Lyrics AI already wrote for a song still show in Spotify. Other music services have their own terms, so check the one you use.
-
 ### And the rest
 
 - An intro with the song title before the lyrics start
-- Timing you can shift when lyrics are early or late
+- Timing you can shift when lyrics are early or late, for all songs or just the one that's playing
+- **Your own lyrics:** drag an `.lrc` file onto the settings window, or paste the text and tap the space bar as each line is sung
+- **Romaji** in small letters under Japanese lyrics
+- **Favorites:** save a look under your own name and switch with one click
 - A smoothness setting, from light to smooth, that uses less power while you play games
 - Indonesian and English
 - One small file with nothing to install
+
+## Play your own songs offline
+
+Open the **Library** page in Utakaze or Utakaze Camera, or **Songs** on your phone, and add your music files: MP3, M4A, FLAC, WAV and others your device can play. They play without internet, with lyrics, shuffle and repeat. Lyrics are fetched while you're online and kept for later.
+
+On Windows your files stay where they are. On a phone they are copied into Utakaze, so they use that much storage.
+
+### Bring a playlist from Spotify
+
+1. On spotify.com, open **Account**, then **Account privacy**, and request a download of your account data. Spotify emails it within a few days.
+2. Open the zip file and add `Playlist1.json` to the Library. CSV, M3U and plain "Artist - Title" text lists work too.
+3. Songs you have as files are matched by themselves. The others are marked as missing until you add them.
+
+Only the list moves over. Songs downloaded in Spotify are locked to Spotify, so the music files have to be your own.
 
 ## Utakaze Camera
 
@@ -110,7 +117,7 @@ The same lyrics, shown in your webcam picture. `Utakaze-Camera.exe` is a separat
   - **Game mode:** your face is targeted, a health bar drops with every word, and words slam into the screen
   - **Neon sign:** a sign on the wall behind you whose words flicker on as they are sung
   - **Echo:** big words whose outlines echo upwards behind you
-- **Photos and videos** like a normal camera, with a 3 or 10 second countdown. Videos are MP4 with the song, and your microphone if you want it
+- **Photos and videos** like a normal camera, with a 3 or 10 second countdown. Record wide, square, or **upright 9:16** for TikTok, Reels and Shorts. Videos are MP4 with the song, and your microphone if you want it
 - **Frames, stickers and collages.** Twelve frames, six sticker sets, and a photo booth that takes up to nine photos and joins them into one picture
 - **Photo and video editor.** Choose **Edit photos and videos** on the Camera page. It opens in your browser, and your files stay on your computer
 - **13 color filters**, such as Warm, Sunset, Film, Retro, Noir and Neon night, with adjustable strength
@@ -176,8 +183,8 @@ The camera app is still new, so it hasn't been tried with many webcams yet. If y
 - No account and no sign-in.
 - The title, artist, album and length of the song are sent to [LRCLIB](https://lrclib.net) to find lyrics.
 - If automatic updates are on, the app asks GitHub for the latest version every few hours. Nothing about you or your music is sent.
-- Your computer's sound is only analysed live to find the beat. It is never sent. If you turn on AI lyrics, songs without lyrics are also turned into text on your computer: only the text is saved, in `%APPDATA%\Utakaze AI`, and the sound is dropped right after. The one time sound is saved is while you record a video in Utakaze Camera, in that video, on your computer. The microphone is only used if you choose it.
-- Settings and saved lyrics stay in `%APPDATA%\Utakaze` on your computer (`%APPDATA%\Utakaze Camera` for the camera app).
+- Your computer's sound is only analysed live to find the beat. It is never sent. The one exception is Utakaze Camera while you record a video: the sound is then saved in that video, on your computer. The microphone is only used if you choose it.
+- Settings and saved lyrics stay in `%APPDATA%\Utakaze` on your computer (`%APPDATA%\Utakaze Camera` for the camera app). Your library, favorites and own lyrics are shared by both apps in `%APPDATA%\Utakaze Library`.
 - If an app stops because of an error, a short note about where it happened is saved in `crash.txt` in the same folder. It is never sent by itself.
 - Utakaze Camera processes the camera picture on your computer only. Photos and videos are saved when you press the button, and never sent. Other apps only see the picture if you install the virtual camera and choose it there.
 
@@ -190,6 +197,7 @@ The camera app now has a phone version, with the same filters, light, color grad
 - **Take photos and record videos.** They're saved in your gallery, in the `DCIM/Utakaze` folder
 - **Starts with a simple menu**, with a short tutorial, a guide, and news about new versions
 - **Edit photos and videos you already have.** Tap **Edit** and pick from your gallery. Drag the lyrics anywhere, turn them and resize them. Everything the camera has works there too, plus crop, rotate, trim, text, 26 stickers, frames, and collages of up to nine photos
+- **Plays your own songs** without internet, and keeps playing when the screen is off. The song can go straight into your videos
 - **Follows Spotify and YouTube Music** on the same phone, with all the camera effects and motion presets
 - **Works upright and sideways.** Turn the phone for landscape videos, or lock the direction in the settings
 - **Zoom** up to 4x with two fingers
@@ -207,7 +215,7 @@ If the switch in step 3 is grey or refused, open the app info, press the three d
 Good to know:
 
 - Needs Android 8 or newer, with an up-to-date Android System WebView and Chrome.
-- Android doesn't let apps record Spotify directly. Play the song through the speaker so the microphone picks it up, or add the song later in a video editor.
+- Android doesn't let apps record Spotify directly. Play the song through the speaker so the microphone picks it up, or play your own file from **Songs** and choose **Song from Library** as the video sound.
 - Android doesn't let apps act as a camera for other apps. To show Utakaze in Discord, Zoom or WhatsApp on your phone, share your screen. On a computer, use the virtual camera instead.
 - Finding people and faces happens on the phone. Only the song title, artist, album and length are sent to LRCLIB.
 
@@ -222,6 +230,7 @@ The iPhone version runs in Safari, so there's nothing to download from the App S
 Good to know:
 
 - The window that stays on top of other apps is only for Android. iPhone turns the camera off when you leave Safari.
+- You can also play your own files from **Songs**. Add Utakaze to your home screen first, because Safari may delete stored files from pages you rarely open.
 - iPhone doesn't tell other apps which song is playing in Spotify, so you choose the song yourself.
 - To save a photo or video, press **Save** and choose Save Image or Save Video.
 - iPhone may stop the song while the microphone is recording. For videos with sound, play the song from another device.
@@ -265,7 +274,7 @@ To publish a new version:
 
 1. Raise `version` in `Cargo.toml` and build all the apps.
 2. Push the code. The iPhone version is updated from `docs/camera/` by itself.
-3. Create a release with the tag `v` and the version, for example `v0.23.0`, and attach these files with exactly these names: `Utakaze.exe`, `Utakaze-Camera.exe` and `Utakaze-Camera.apk`. The installed apps pick it up within a few hours.
+3. Create a release with the tag `v` and the version, for example `v0.24.0`, and attach these files with exactly these names: `Utakaze.exe`, `Utakaze-Camera.exe` and `Utakaze-Camera.apk`. The installed apps pick it up within a few hours.
 
 Everything outside `src/win/` is independent of Windows, so it can be tested without opening a window:
 
@@ -286,7 +295,6 @@ To add a color preset, add a line to `COLORS` in `src/presets.rs`, such as `colo
 | `src/language.rs` | Indonesian and English texts |
 | `src/presets.rs` | Themes, color presets and motion presets |
 | `src/lyrics/` | Finds, matches and reads lyrics from LRCLIB |
-| `src/ai/`, `src/win/ai.rs` | AI lyrics: runs the Whisper model and turns speech into timed lines |
 | `src/music/` | Reads Spotify and browsers, works out the song position, detects beats |
 | `src/motion.rs` | The shape of every animation, including the 3D projection |
 | `src/text.rs`, `src/canvas.rs` | Turns text into images and combines them |
@@ -296,6 +304,8 @@ To add a color preset, add a line to `COLORS` in `src/presets.rs`, such as `colo
 | `src/wear.rs`, `src/wear/` | 3D hats, glasses and face decorations |
 | `android/core/`, `android/web/` | The Android and iPhone app: the shared Rust code as WebAssembly, and its screens |
 | `docs/camera/` | The finished iPhone version, made by `tools/build_web.sh` |
+| `src/library.rs`, `src/tags.rs`, `src/shelf.rs` | The song library, playlists, song information, and where they are saved |
+| `src/romaji.rs`, `assets/reading/` | Romaji for Japanese lyrics, and its dictionary |
 | `src/update.rs`, `src/win/update.rs` | Finds and installs new versions |
 | `android/app/` | The small Java part: the window, song information and saving to the gallery |
 | `virtual-camera/` | The virtual camera, a small DLL that Discord and other apps load |
@@ -314,6 +324,6 @@ Code comments are in Indonesian.
 
 - Lyrics come from [LRCLIB](https://lrclib.net), a community-run library.
 - People and faces are recognized with [MediaPipe](https://github.com/google-ai-edge/mediapipe) Selfie Segmentation, Face Detection and Face Mesh by Google (Apache 2.0, see `assets/models`).
-- AI lyrics use the [Whisper](https://github.com/openai/whisper) base model by OpenAI (MIT), in the format of [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT). It is downloaded from Hugging Face and is not part of this repository.
+- Romaji uses the IPADIC dictionary by the Nara Institute of Science and Technology. Its licence is in `assets/reading`.
 - The built-in fonts are openly licensed. Their licences are in `assets/fonts`.
 - Utakaze is not affiliated with Spotify, YouTube or LRCLIB.

@@ -38,8 +38,8 @@ pub enum Status {
     Near,
     Plain,
     Instrumental,
-    /// Ditulis oleh Lirik AI dari suaranya.
-    Ai,
+    /// Dari berkas atau ketukan pengguna sendiri.
+    Own,
     Missing,
     Error,
 }
@@ -49,11 +49,14 @@ pub struct Lyrics {
     pub status: Status,
     pub word_sync: bool,
     pub lines: Vec<Line>,
+    /// Lirik tanpa waktu, kalau hanya itu yang ada.
+    #[serde(default)]
+    pub plain: String,
 }
 
 impl Lyrics {
     pub fn empty(status: Status) -> Self {
-        Lyrics { status, word_sync: false, lines: Vec::new() }
+        Lyrics { status, word_sync: false, lines: Vec::new(), plain: String::new() }
     }
 }
 

@@ -181,10 +181,13 @@ fn to_lyrics(track: &Track, record: Option<Record>) -> Lyrics {
         }
         if !lines.is_empty() {
             let word_sync = lines.iter().any(|line| !line.words.is_empty());
-            return Lyrics { status: if exact { Status::Synced } else { Status::Near }, word_sync, lines: add_word_times(lines, track.duration) };
+            return Lyrics { status: if exact { Status::Synced } else { Status::Near }, word_sync, lines: add_word_times(lines, track.duration), plain: String::new() };
         }
     }
-    Lyrics::empty(if record.plain_lyrics.is_some() { Status::Plain } else { Status::Missing })
+    match record.plain_lyrics.filter(|text| !text.trim().is_empty()) {
+        Some(plain) => Lyrics { plain, ..Lyrics::empty(Status::Plain) },
+        None => Lyrics::empty(Status::Missing),
+    }
 }
 
 #[cfg(test)]

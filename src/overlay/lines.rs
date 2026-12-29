@@ -24,6 +24,8 @@ pub struct LinesView {
     switched: f64,
     emblem: Option<Emblem>,
     visible: f32,
+    /// Tempat kosong di bawah baris aktif untuk cara bacanya.
+    pub room: f32,
 }
 
 pub fn font_size(frame: &Frame) -> f32 {
@@ -63,6 +65,15 @@ impl LinesView {
         self.views.clear();
         self.active = None;
         self.emblem = None;
+    }
+
+    /// Tepi bawah baris aktif, dihitung dari atas kotaknya.
+    pub fn bottom(&self, frame: &Frame) -> f32 {
+        let active = self.active.flatten().and_then(|active| self.views.iter().find(|view| view.index == active));
+        active.map_or(layout_box(frame).3 / 2.0, |view| {
+            let state = view.state(frame.now, frame.settings.duration as f64 / 1000.0 * 1.2);
+            state[1] + view.height * state[0] / 2.0
+        })
     }
 
     fn style_for(settings: &Settings, index: usize) -> Animation {
@@ -230,7 +241,7 @@ impl LinesView {
             let target = match offset {
                 Some(0) => [1.0, middle, if singing { 1.0 } else { 0.7 }],
                 Some(-1) => [small, middle - main / 2.0 - gap - above * small / 2.0, 0.75],
-                Some(1) => [small, middle + main / 2.0 + gap + below * small / 2.0, 0.75],
+                Some(1) => [small, middle + main / 2.0 + gap + if compact { 0.0 } else { self.room } + below * small / 2.0, 0.75],
                 // Keluar: naik melewati posisi sebelumnya, atau turun jika lagu dimundurkan
                 _ => {
                     let direction = if view.index < wanted[0].0 { -1.0 } else { 1.0 };

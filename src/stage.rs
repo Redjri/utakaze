@@ -1,5 +1,5 @@
 //! Panggung: memadukan gambar kamera dengan lirik, bisa di belakang orangnya.
-use crate::{canvas::Canvas, person::Person, settings::Color};
+use crate::{canvas::Canvas, person::Person, settings::{Color, Shape}};
 
 /// Satu gambar kamera yang siap dipakai.
 pub struct Photo {
@@ -15,9 +15,28 @@ pub struct Photo {
 /// Di atas ini lirik sudah cukup tajam, dan komputernya tidak perlu bekerja lebih keras.
 const MOST_HEIGHT: usize = 1080;
 
+/// Bagian tengah gambar kamera dengan bentuk pilihan pengguna.
+pub fn crop((width, height): (usize, usize), shape: Shape) -> (usize, usize) {
+    match shape {
+        Shape::Wide => (width, height),
+        Shape::Square => (width.min(height), width.min(height)),
+        Shape::Tall => { let width = width.min(height * 9 / 16); (width, (width * 16 / 9).min(height)) }
+    }
+}
+
+/// Ukuran foto dan video untuk setiap bentuk. `short` = sisi pendeknya.
+pub fn shaped(short: usize, shape: Shape) -> (usize, usize) {
+    match shape {
+        Shape::Wide => (short * 16 / 9, short),
+        Shape::Tall => (short, short * 16 / 9),
+        Shape::Square => (short, short),
+    }
+}
+
 /// Ukuran terbesar yang muat di jendela tanpa mengubah bentuk gambarnya.
 pub fn fit(source: (usize, usize), area: (usize, usize)) -> (usize, usize) {
-    let zoom = (area.0 as f32 / source.0 as f32).min(area.1.min(MOST_HEIGHT) as f32 / source.1 as f32);
+    let most = if source.1 > source.0 { MOST_HEIGHT * 16 / 9 } else { MOST_HEIGHT };
+    let zoom = (area.0 as f32 / source.0 as f32).min(area.1.min(most) as f32 / source.1 as f32);
     // Video hanya bisa memakai ukuran genap
     let size = |length: usize| ((length as f32 * zoom / 2.0).round() as usize * 2).max(64);
     (size(source.0), size(source.1))
