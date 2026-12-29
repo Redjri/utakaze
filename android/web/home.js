@@ -8,6 +8,7 @@ const make = (tag, values = {}, parent) => { const made = Object.assign(document
 /** Yang baru di versi ini. Tampil sekali sesudah aplikasinya diperbarui. */
 const NEWS = '0.24.0';
 const news = () => [
+  [t('Gerakan kamera', 'Camera moves'), t('Delapan gerakan yang mengikuti lagu, seperti Zoom beat, Guncang, dan Putar kilat. Buka bagian Gerakan di kamera.', 'Eight moves that follow the song, such as Beat zoom, Shake and Spin. Open Moves in the camera.')],
   [t('Koleksi lagu', 'Song library'), t('Simpan berkas musik Anda sendiri di Utakaze dan putar tanpa internet, lengkap dengan liriknya.', 'Keep your own music files in Utakaze and play them without internet, lyrics included.')],
   [t('Playlist dari Spotify', 'Playlists from Spotify'), t('Daftar lagunya bisa dipindahkan, lalu cocok sendiri dengan berkas musik yang Anda punya. Caranya ada di Koleksi.', 'The song list can move over, and it matches the music files you own by itself. The Library shows how.')],
   [t('Lirik buatan sendiri', 'Your own lyrics'), t('Pasang berkas .lrc, atau tempel teksnya lalu ketuk mengikuti lagu.', 'Add an .lrc file, or paste the text and tap along with the song.')],

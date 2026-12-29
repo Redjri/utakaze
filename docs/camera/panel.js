@@ -258,6 +258,17 @@ function framePlan(frame) {
 const stickerTile = key => { const tile = Object.assign(document.createElement('canvas'), { width: 140, height: 140 }); tile.getContext('2d').drawImage(layer.stickerPicture(key), 6, 6, 128, 128); return tile; };
 const INKS = ['#ffffff', '#1b1d22', '#e9a877', '#e8566f', '#f6c445', '#7fae84', '#7da7e0', '#b79be0'];
 
+/** Gerakan kamera, sama dengan penjelasan di src/control/mod.rs. */
+const MOVES = {
+  punch: ['Kamera menerjang ke wajah di setiap beat.', 'The camera punches in on your face with every beat.'],
+  shake: ['Kamera terguncang seperti di konser.', 'The camera shakes like at a concert.'],
+  swing: ['Kamera miring ke kiri dan kanan bergantian.', 'The camera tilts left and right in turn.'],
+  push: ['Kamera mendekat pelan di setiap baris, cocok untuk lagu galau.', 'The camera creeps closer through each line.'],
+  spin: ['Gambar berputar penuh saat barisnya berganti.', 'The picture spins all the way round when the line changes.'],
+  whip: ['Kamera menyapu ke samping saat barisnya berganti.', 'The camera sweeps sideways when the line changes.'],
+  glitch: ['Warna terpisah dan gambar terpotong di setiap beat.', 'Colors split and the picture tears with every beat.'],
+  trail: ['Bayangan gambar membesar keluar di setiap beat.', 'A ghost of the picture grows outwards with every beat.'],
+};
 const library = libraryPages({ add, title, about, picks, slideOwn, actions });
 const PAGES = {
   ...homePages({ add, title, about }),
@@ -367,6 +378,16 @@ const PAGES = {
     core.settings({ ...settings, hat: 'off', glasses: 'off', extra: 'off' });
     painter.setGear([0, 1, 2].map(i => core.gear(i)));
     change();
+  },
+  move() {
+    title(t('Gerakan kamera', 'Camera moves'));
+    options('cameraMove', again);
+    const kind = settings.cameraMove;
+    if (kind === 'off') return about(t('Kameranya bergerak sendiri mengikuti lagu, lengkap dengan liriknya.', 'The camera moves by itself with the song, and the lyrics move along.'));
+    about(label(MOVES[kind]));
+    slide(t('Kekuatan', 'Strength'), 'movePower', 10, 100, { unit: '%' });
+    if (kind === 'spin' || kind === 'whip') about(t('Makin kuat, makin sering.', 'Stronger means more often.'));
+    else if (!canMix()) about(t('HP tidak bisa mendengar suara aplikasi lain, jadi gerakannya mengikuti kata di lirik. Untuk mengikuti beat aslinya, putar lagu dari Koleksi.', 'Phones cannot listen to other apps, so the moves follow the words of the lyrics. To follow the real beat, play a song from your Library.'));
   },
   lyrics() {
     if (edit.on) {

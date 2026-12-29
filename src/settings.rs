@@ -29,6 +29,7 @@ options!(Weight { Normal = "400", "Normal"; Medium = "600", "Sedang"; Bold = "80
 options!(Place { Start = "start", "Atas"; Center = "center", "Tengah"; End = "end", "Bawah"; });
 options!(Person { Around = "around", "Di sekitar"; Behind = "behind", "Di belakang"; Front = "front", "Di depan"; });
 options!(Effect { Off = "off", "Mati"; Ring = "ring", "Cincin"; Halo = "halo", "Halo"; Spiral = "spiral", "Spiral"; Burst = "burst", "Pancaran"; Wall = "wall", "Dinding"; Globe = "globe", "Bola"; Atom = "atom", "Atom"; Tornado = "tornado", "Tornado"; Warp = "warp", "Hiperruang"; Chat = "chat", "Bubble chat"; Rain = "rain", "Hujan kata"; Wings = "wings", "Sayap"; Thought = "thought", "Awan pikiran"; Drama = "drama", "Drama"; Tape = "tape", "Pita peringatan"; Balloons = "balloons", "Ikatan balon"; Constellation = "constellation", "Rasi bintang"; Game = "game", "Mode game"; Neon = "neon", "Papan neon"; Echo = "echo", "Gema"; });
+options!(Move { Off = "off", "Mati"; Punch = "punch", "Zoom beat"; Shake = "shake", "Guncang"; Swing = "swing", "Goyang"; Push = "push", "Dorong pelan"; Spin = "spin", "Putar kilat"; Whip = "whip", "Sapuan kilat"; Glitch = "glitch", "Glitch warna"; Trail = "trail", "Jejak zoom"; });
 options!(Filter { Off = "off", "Asli"; Vivid = "vivid", "Cerah"; Warm = "warm", "Hangat"; Cool = "cool", "Sejuk"; Sunset = "sunset", "Senja"; Pastel = "pastel", "Pastel"; Faded = "faded", "Pudar"; Film = "film", "Film"; Retro = "retro", "Retro"; Coffee = "coffee", "Kopi"; Mono = "mono", "Hitam putih"; Noir = "noir", "Noir"; Neon = "neon", "Malam neon"; Drama = "drama", "Dramatis"; });
 options!(Backdrop { Plain = "plain", "Asli"; Blur = "blur", "Kabur"; Gray = "gray", "Hitam putih"; Theme = "theme", "Warna tema"; });
 options!(Cutout { Auto = "auto", "Otomatis"; Green = "green", "Layar hijau"; });
@@ -132,6 +133,9 @@ pub struct Settings {
     pub person: Person,
     /// Efek yang mengelilingi orang. Menggantikan mode lirik selama dipilih.
     pub effect: Effect,
+    /// Gerakan kameranya, mengikuti beat dan pergantian baris.
+    pub camera_move: Move,
+    pub move_power: f32,
     /// Kata di efek kamera baru muncul saat dinyanyikan.
     pub word_by_word: bool,
     /// Seberapa gelap latar di belakang orang.
@@ -232,6 +236,8 @@ impl Default for Settings {
             mirror: true,
             person: Person::Around,
             effect: Effect::Off,
+            camera_move: Move::Off,
+            move_power: 70.0,
             word_by_word: true,
             dim: 25.0,
             filter: Filter::Off,
@@ -300,6 +306,7 @@ impl Settings {
             (&mut self.decor_amount, 3.0, 30.0),
             (&mut self.decor_size, 50.0, 250.0),
             (&mut self.camera_zoom, 1.0, 4.0),
+            (&mut self.move_power, 10.0, 100.0),
             (&mut self.dim, 0.0, 80.0),
             (&mut self.filter_amount, 0.0, 100.0),
             (&mut self.exposure, -100.0, 100.0),

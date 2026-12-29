@@ -82,6 +82,31 @@ void main() {
 
 const LAYER = HEADER + `uniform sampler2D source; void main() { color = texture(source, uv); }`;
 
+// Kamera yang bergerak mengikuti beat. Rumusnya sama dengan `film` di src/moves.rs.
+const MOTION = HEADER + `uniform sampler2D source; uniform float shot[13]; uniform float wide;
+float noise(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+vec3 see(vec2 at) { at = mod(at, 2.0); return texture(source, 1.0 - abs(1.0 - at)).rgb; }
+vec2 place(vec4 take) {
+  vec2 d = (uv - 0.5) * vec2(wide, 1) / take.z; float s = sin(take.w), c = cos(take.w);
+  return take.xy + vec2(d.x * c + d.y * s, d.y * c - d.x * s) / vec2(wide, 1);
+}
+void main() {
+  vec4 from = vec4(shot[0], shot[1], shot[2], shot[3]), to = vec4(shot[4], shot[5], shot[6], shot[7]);
+  vec3 c = vec3(0);
+  if (from != to) {
+    // Setiap titik memakai saat yang sedikit berbeda, supaya kaburnya tidak berundak
+    float late = noise(floor(gl_FragCoord.xy));
+    for (int i = 0; i < 10; i++) c += see(place(mix(from, to, (float(i) + late) / 10.0)));
+    c /= 10.0;
+  } else {
+    vec2 at = place(to); float band = floor(uv.y * 22.0);
+    if (shot[11] > 0.0 && noise(vec2(band, shot[12])) > 0.62) at.x += (noise(vec2(band + 40.0, shot[12])) - 0.5) * shot[11];
+    c = shot[8] > 0.0 ? vec3(see(at + vec2(shot[8], 0)).r, see(at).g, see(at - vec2(shot[8], 0)).b) : see(at);
+    if (shot[10] > 0.0) c = mix(c, see(place(vec4(to.xy, to.z * shot[9], to.w))), shot[10]);
+  }
+  color = vec4(c, 1);
+}`;
+
 const SOLID = `#version 300 es
 layout(location=0) in vec3 at; layout(location=1) in vec3 normal; layout(location=2) in vec3 paint; layout(location=3) in vec3 stuff;
 uniform mat3 turn; uniform vec2 center, scale; out vec3 n, base; out vec3 kind;
@@ -114,7 +139,7 @@ export class Painter {
     this.canvas = canvas;
     // Latar kabur butuh warna yang lebih teliti dari 8 bit. Hampir semua HP mendukungnya.
     this.fine = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
-    this.programs = Object.fromEntries(Object.entries({ small: [QUAD, SMALL], behind: [QUAD, BEHIND], blur: [QUAD, BLUR], final: [QUAD, FINAL], piece: [QUAD, PIECE], layer: [QUAD, LAYER], solid: [SOLID, SHADE] }).map(([name, code]) => [name, this.program(...code)]));
+    this.programs = Object.fromEntries(Object.entries({ small: [QUAD, SMALL], behind: [QUAD, BEHIND], blur: [QUAD, BLUR], final: [QUAD, FINAL], piece: [QUAD, PIECE], layer: [QUAD, LAYER], motion: [QUAD, MOTION], solid: [SOLID, SHADE] }).map(([name, code]) => [name, this.program(...code)]));
     this.quad = gl.createVertexArray();
     gl.bindVertexArray(this.quad);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -188,6 +213,7 @@ export class Painter {
   /** Memilih program dan tujuannya. `target` kosong = kanvas di layar. */
   use(name, target, values = {}, textures = {}) {
     const gl = this.gl, { program, at } = this.programs[name];
+    target ??= this.scene;
     gl.useProgram(program);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target?.frame ?? null);
     gl.viewport(0, 0, target?.width ?? this.canvas.width, target?.height ?? this.canvas.height);
@@ -205,7 +231,7 @@ export class Painter {
     });
     for (const [key, value] of Object.entries(values)) {
       if (!at[key]) continue;
-      if (key === 'tone') gl.uniform1fv(at.tone, value);
+      if (key === 'tone' || key === 'shot') gl.uniform1fv(at[key], value);
       else if (typeof value === 'number') gl.uniform1f(at[key], value);
       else gl.uniform2f(at[key], ...value);
     }
@@ -340,12 +366,33 @@ export class Painter {
     }
     this.use('final', null, { tone: this.tone, time: Math.random() * 500, compare, size: [width, height] }, { soft, curves: this.curves });
     this.fill();
-    if (this.cover && compare > 0 && !bare) {
-      this.use('layer', null, {}, { source: this.cover });
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      this.fill();
-    }
+    if (compare > 0 && !bare && !this.scene) this.trim();
+  }
+
+  /** Bingkai dan stiker di atas gambarnya. */
+  trim() {
+    if (!this.cover) return;
+    const gl = this.gl;
+    this.use('layer', null, {}, { source: this.cover });
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    this.fill();
+  }
+
+  /** Mulai menggambar. Dengan gerakan kamera, gambarnya disusun dulu di luar layar. */
+  begin(moving) {
+    const { width, height } = this.canvas;
+    this.scene = moving ? this.target('scene', width, height) : null;
+  }
+
+  /** Memindahkan gambarnya ke layar, dilihat dari kamera yang bergerak. Bingkainya tetap diam. */
+  finish(shot, trimmed) {
+    const gl = this.gl, { width, height } = this.canvas, source = this.scene.texture;
+    this.scene = null;
+    gl.disable(gl.BLEND);
+    this.use('motion', null, { shot, wide: width / height }, { source });
+    this.fill();
+    if (trimmed) this.trim();
   }
 
   /** Bersiap menumpuk lirik. `zoom` = ukuran lirik dibanding kanvas. */

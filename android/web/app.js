@@ -390,6 +390,10 @@ function render(now, delta, bare = false) {
   if (fresh || !painter.gearReady) painter.dress(wantsFaces() ? heads : [], light);
   fresh = false;
   if (!stream && !edit.on) return;
+  // Saat melihat gambar aslinya, kameranya juga diam
+  songs.feelBeat(now / 1000);
+  const shot = compare === 1 && core.camera(now / 1000, delta, songPosition() + songs.shift(), song.playing);
+  painter.begin(shot);
   painter.picture(compare, bare);
   // Lirik dihitung prosesor. Di Full HD sedikit lebih kecil, karena matanya tidak bisa membedakan.
   const zoom = Math.min(1, 810 / Math.min(canvas.width, canvas.height));
@@ -403,6 +407,7 @@ function render(now, delta, bare = false) {
   };
   core.raw.draw(now / 1000, delta, songPosition() + songs.shift(), song.playing, width, height);
   core.onPiece = null;
+  if (shot) painter.finish(shot, !bare);
   layer.endWords();
 }
 
@@ -710,6 +715,7 @@ const TABS = {
   saved: ['Favorit', 'Favorites', () => false],
   crop: ['Potong', 'Crop', () => edit.ratio > 0, true],
   collage: ['Kolase', 'Collage', () => (edit.on ? edit.collage : own.collage) !== 'off', true],
+  move: ['Gerakan', 'Moves', () => settings.cameraMove !== 'off'],
   filter: ['Filter', 'Filter', () => settings.filter !== 'off'],
   light: ['Cahaya', 'Light', () => LIGHT.some(name => settings[name])],
   grade: ['Warna', 'Color', () => settings.shadowColor + settings.middleColor + settings.lightColor > 0],
@@ -748,12 +754,12 @@ export function select(name) {
 export const GROUPS = {
   crop: ['Potong', 'Crop', ['crop'], 'M7 3v14h14M3 7h14v14'],
   collage: ['Kolase', 'Collage', ['collage'], 'M4 4h16v16H4zM12 4v16M12 12h8'],
-  look: ['Warna', 'Color', ['filter', 'light', 'grade'], 'M12 3.500c-3.500 4.200-6 7-6 10.200a6 6 0 0 0 12 0c0-3.200-2.500-6-6-10.200zM12 16.700a3 3 0 0 1-3-3'],
+  look: ['Warna', 'Color', ['filter', 'light', 'grade', 'move'], 'M12 3.500c-3.500 4.200-6 7-6 10.200a6 6 0 0 0 12 0c0-3.200-2.500-6-6-10.200zM12 16.700a3 3 0 0 1-3-3'],
   person: ['Aksesori', 'Wear', ['gear', 'back'], 'M4 17c0-1 1-1.500 2.500-1.500M20 17c0-1-1-1.500-2.500-1.500M4 17c0 1.700 3.600 2.500 8 2.500s8-.8 8-2.500M6.500 16v-4.500a5.500 5.500 0 0 1 11 0V16c-3 1.200-8 1.200-11 0z'],
   extra: ['Hiasan', 'Decorate', ['sticker', 'text', 'frame'], 'M12 4l2.300 5 5.200.6-3.900 3.600 1.100 5.300-4.700-2.700-4.700 2.700 1.100-5.300L4.500 9.600 9.700 9z'],
   words: ['Lirik', 'Lyrics', ['music', 'lyrics'], 'M9 17.500V6l10-2v11.500M9 17.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 15.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0z'],
 };
-export const PAGE_NAMES = { filter: ['Filter', 'Filter'], light: ['Cahaya', 'Light'], grade: ['Color grading', 'Color grading'], gear: ['Aksesori', 'Accessories'], back: ['Latar', 'Backdrop'], sticker: ['Stiker', 'Stickers'], text: ['Teks', 'Text'], frame: ['Bingkai', 'Frame'], music: ['Lagu', 'Song'], library: ['Koleksi', 'Library'], lyrics: ['Gaya dan letak', 'Style and place'] };
+export const PAGE_NAMES = { move: ['Gerakan', 'Moves'], filter: ['Filter', 'Filter'], light: ['Cahaya', 'Light'], grade: ['Color grading', 'Color grading'], gear: ['Aksesori', 'Accessories'], back: ['Latar', 'Backdrop'], sticker: ['Stiker', 'Stickers'], text: ['Teks', 'Text'], frame: ['Bingkai', 'Frame'], music: ['Lagu', 'Song'], library: ['Koleksi', 'Library'], lyrics: ['Gaya dan letak', 'Style and place'] };
 const lastPage = {};
 export const groupOf = page => Object.values(GROUPS).find(group => group[2].includes(page));
 function editTabs() {

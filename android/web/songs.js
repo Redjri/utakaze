@@ -225,8 +225,8 @@ if (!window.Android && navigator.mediaSession) for (const [name, act] of [['next
 
 /** Lagu dari koleksi bisa masuk ke video langsung dari berkasnya, tanpa lewat mikrofon. */
 export const canMix = () => !!audio.captureStream && !!song.own?.player;
-export function soundOfSong() {
-  const desk = new AudioContext(), out = desk.createMediaStreamDestination(), stream = audio.captureStream();
+function tapInto(desk, out) {
+  const stream = audio.captureStream();
   let last = null;
   const join = () => {
     last?.disconnect();
@@ -234,8 +234,35 @@ export function soundOfSong() {
     last = tracks.length ? desk.createMediaStreamSource(new MediaStream(tracks.slice(-1))) : null;
     last?.connect(out);
   };
-  stream.onaddtrack = join; // Lagunya berganti di tengah rekaman
+  stream.addEventListener('addtrack', join); // Lagunya berganti di tengah jalan
   join();
+}
+
+/** Mencari beat dari lagu koleksi, untuk gerakan kamera. */
+let ear = null;
+export function feelBeat(now) {
+  if (settings.cameraMove === 'off' || !canMix()) {
+    ear?.desk.close();
+    ear = null;
+    return;
+  }
+  if (!song.playing) return;
+  if (!ear) {
+    const desk = new AudioContext(), meter = desk.createAnalyser();
+    [meter.fftSize, meter.smoothingTimeConstant] = [1024, 0];
+    ear = { desk, meter, bins: new Float32Array(512) };
+    tapInto(desk, meter);
+  }
+  ear.meter.getFloatFrequencyData(ear.bins);
+  // Tiga pita pertama kira-kira 40 sampai 160 Hz
+  let sum = 0;
+  for (let i = 1; i <= 3; i++) sum += 10 ** (Math.max(-120, ear.bins[i]) / 10);
+  core.raw.bass(Math.sqrt(sum), now);
+}
+
+export function soundOfSong() {
+  const desk = new AudioContext(), out = desk.createMediaStreamDestination();
+  tapInto(desk, out);
   const [track] = out.stream.getAudioTracks(), stop = track.stop.bind(track);
   track.stop = () => { stop(); desk.close(); };
   return [track];

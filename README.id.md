@@ -117,6 +117,7 @@ Lirik yang sama, tetapi tampil di gambar webcam Anda. `Utakaze-Camera.exe` adala
   - **Mode game:** wajah dibidik, bar darah berkurang setiap kata, dan kata menghantam layar
   - **Papan neon:** papan lampu di dinding belakang yang katanya berkedip menyala saat dinyanyikan
   - **Gema:** kata besar yang garis luarnya menggema ke atas di belakang Anda
+- **Delapan gerakan kamera** yang mengikuti lagu, contohnya [di bawah](#gerakan-kamera)
 - **Foto dan video** seperti kamera biasa, dengan hitung mundur 3 atau 10 detik. Bentuknya mendatar, kotak, atau **tegak 9:16** untuk TikTok, Reels, dan Shorts. Videonya MP4 lengkap dengan lagunya, dan suara mikrofon kalau Anda mau
 - **Bingkai, stiker, dan kolase.** Dua belas bingkai, enam susunan stiker, dan photobooth yang mengambil sampai sembilan foto lalu menyatukannya
 - **Editor foto dan video.** Pilih **Edit foto dan video** di halaman Kamera. Editornya terbuka di browser, dan berkas Anda tetap di komputer
@@ -144,6 +145,18 @@ Gerakkan mouse di jendela kamera untuk menampilkan tombolnya, atau pakai keyboar
 | F11 | Layar penuh |
 
 Foto dan video disimpan di folder Gambar, di dalam `Utakaze Camera`. Tombol-tombolnya tidak ikut masuk.
+
+### Gerakan kamera
+
+Seluruh gambarnya bergerak mengikuti lagu, lengkap dengan liriknya. Pilih di bagian **Gerakan kamera** di halaman Kamera, atau **Gerakan** di HP.
+
+![Delapan gerakan kamera beserta namanya](docs/images/gerakan-id.gif)
+
+- **Di setiap beat:** Zoom beat, Guncang, Goyang, Glitch warna, dan Jejak zoom
+- **Saat barisnya berganti:** Putar kilat dan Sapuan kilat
+- **Selama satu baris:** Dorong pelan, untuk lagu yang lebih tenang
+
+Di Windows, gerakannya mengikuti beat dari pemutar apa pun. HP tidak bisa mendengar aplikasi lain, jadi di sana gerakannya mengikuti kata di lirik. Untuk lagu dari koleksi sendiri di Android, gerakannya mengikuti beat aslinya.
 
 ### Memakainya di Discord dan aplikasi lain
 
@@ -310,6 +323,7 @@ Untuk menambah preset warna, tambahkan satu baris di `COLORS` pada `src/presets.
 | `android/app/` | Bagian Java yang kecil: jendela, info lagu, dan menyimpan ke Galeri |
 | `virtual-camera/` | Kamera virtual, DLL kecil yang dimuat Discord dan aplikasi lain |
 | `src/stage.rs` | Memadukan gambar kamera dengan lirik |
+| `src/moves.rs` | Gerakan kamera yang mengikuti beat |
 | `src/collage.rs` | Bingkai, stiker, dan kolase foto |
 | `src/shutter.rs`, `src/film.rs` | Tombol di jendela kamera, dan hitungan untuk merekam |
 | `src/art.rs`, `assets/scenes/` | Gambar setiap tema |

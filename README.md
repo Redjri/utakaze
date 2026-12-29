@@ -117,6 +117,7 @@ The same lyrics, shown in your webcam picture. `Utakaze-Camera.exe` is a separat
   - **Game mode:** your face is targeted, a health bar drops with every word, and words slam into the screen
   - **Neon sign:** a sign on the wall behind you whose words flicker on as they are sung
   - **Echo:** big words whose outlines echo upwards behind you
+- **Eight camera moves** that follow the song, shown [below](#camera-moves)
 - **Photos and videos** like a normal camera, with a 3 or 10 second countdown. Record wide, square, or **upright 9:16** for TikTok, Reels and Shorts. Videos are MP4 with the song, and your microphone if you want it
 - **Frames, stickers and collages.** Twelve frames, six sticker sets, and a photo booth that takes up to nine photos and joins them into one picture
 - **Photo and video editor.** Choose **Edit photos and videos** on the Camera page. It opens in your browser, and your files stay on your computer
@@ -144,6 +145,18 @@ Move the mouse over the camera window to see its buttons, or use the keyboard:
 | F11 | Full screen |
 
 Photos and videos are saved in your Pictures folder, inside `Utakaze Camera`. The buttons don't appear in them.
+
+### Camera moves
+
+The whole picture moves with the song, lyrics included. Choose one under **Camera moves** on the Camera page, or **Moves** on your phone.
+
+![The eight camera moves with their names](docs/images/moves-en.gif)
+
+- **On every beat:** Beat zoom, Shake, Sway, Color glitch and Zoom trail
+- **When the line changes:** Spin and Whip pan
+- **During each line:** Slow push, for calmer songs
+
+On Windows the moves follow the beat of any player. Phones can't listen to other apps, so there they follow the words of the lyrics. With songs from your own library on Android, they follow the real beat.
 
 ### Use it in Discord and other apps
 
@@ -310,6 +323,7 @@ To add a color preset, add a line to `COLORS` in `src/presets.rs`, such as `colo
 | `android/app/` | The small Java part: the window, song information and saving to the gallery |
 | `virtual-camera/` | The virtual camera, a small DLL that Discord and other apps load |
 | `src/stage.rs` | Combines the camera picture with the lyrics |
+| `src/moves.rs` | Camera moves that follow the beat |
 | `src/collage.rs` | Frames, stickers and photo collages |
 | `src/shutter.rs`, `src/film.rs` | Buttons in the camera window, and the math behind recording |
 | `src/art.rs`, `assets/scenes/` | The picture of each theme |

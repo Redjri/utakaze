@@ -408,6 +408,10 @@ impl Overlay {
         self.canvas = Canvas::default();
     }
 
+    pub fn lines(&self) -> &[crate::lyrics::Line] {
+        &self.song.lines
+    }
+
     pub fn hit(&mut self, strength: f32) {
         self.beat.hit(strength);
         self.decor.hit(strength);
@@ -450,6 +454,7 @@ impl Overlay {
         appearance.decor = Decor::Off;
         appearance.performance = Performance::Balanced;
         (appearance.beat, appearance.intro, appearance.always_on_top) = (true, true, true);
+        (appearance.camera_move, appearance.move_power) = (crate::settings::Move::Off, 0.0);
         (appearance.text_color, appearance.highlight_color) = (Color(0, 0, 0), Color(0, 0, 0));
         let screen = (frame.screen.0, frame.screen.1, frame.scale);
         if self.appearance.as_ref() != Some(&appearance) || self.screen != screen {

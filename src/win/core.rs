@@ -13,11 +13,12 @@ use crate::{
     overlay::{Frame, Overlay, Song, BACK, FRONT},
     person::{Follow, Seat},
     film::nv12,
-    settings::{Backdrop, Collage, Color, Cutout, Decor, Effect, Filter, Font, Frame as Border, Scraps, Tone, Mode, Performance, Person, Quality, Settings, Shape, Source, Timer, Weight},
+    settings::{Move, Backdrop, Collage, Color, Cutout, Decor, Effect, Filter, Font, Frame as Border, Scraps, Tone, Mode, Performance, Person, Quality, Settings, Shape, Source, Timer, Weight},
     look::{Grade, Style},
     shutter::{hit, Button, Now, Shutter},
     stage::{develop, shaped, Stage},
     studio::Order,
+    moves::{self, Moves, Reel, Score},
     upright::{self, Upright},
     wear::Outfit,
     text::{Fonts, MIDDLE},
@@ -135,6 +136,9 @@ struct Studio {
     seat: Seat,
     upright: Upright,
     follow: Follow,
+    /// Gerakan kamera, dan memori untuk menggambarnya.
+    moves: Moves,
+    reel: Reel,
     /// Ukuran jendela terakhir, dan sejak kapan.
     area: ((usize, usize), f64),
     shared: Arc<camera::Shared>,
@@ -505,8 +509,13 @@ impl Core {
                 }
             }
             Message::Heard(loopback::Heard::Beat(strength)) => {
-                if self.view.playing && self.settings.beat && self.drag.is_none() {
-                    self.overlay.hit(strength);
+                if self.view.playing && self.drag.is_none() {
+                    if self.settings.beat {
+                        self.overlay.hit(strength);
+                    }
+                    if let Some(studio) = self.studio.as_mut().filter(|_| self.settings.camera_move != Move::Off) {
+                        studio.moves.hit(strength, self.clock.elapsed().as_secs_f64());
+                    }
                 }
             }
             Message::Heard(loopback::Heard::Working(working)) => {
@@ -776,7 +785,8 @@ impl Core {
             self.overlay.clear();
             self.layers.clear();
         }
-        self.listen(self.awake && self.settings.beat);
+        let moving = self.studio.is_some() && self.settings.camera_move != Move::Off && self.view.playing;
+        self.listen(self.awake && self.settings.beat || moving);
         self.settings.opacity / 100.0 * crate::motion::ease_in_out(self.shown)
     }
 
@@ -800,7 +810,7 @@ impl Core {
         let Some((window, pointer)) = screen::open(self.ui, self.mailbox.clone()) else { return };
         let shared = Arc::new(camera::Shared::default());
         self.studio = Some(Studio {
-            display: Display::new(window), stage: Stage::default(), seat: Seat::default(), upright: Upright::default(), follow: Follow::default(), area: ((0, 0), 0.0), shared: shared.clone(), reader: None,
+            display: Display::new(window), stage: Stage::default(), seat: Seat::default(), upright: Upright::default(), follow: Follow::default(), moves: Moves::default(), reel: Reel::default(), area: ((0, 0), 0.0), shared: shared.clone(), reader: None,
             parts, pointer, aim: FACE, shutter: Shutter::default(), buttons: 0.0, photo_at: None, flash: 0.0, news: None, film: None, writing: None, bridge: None, small: Vec::new(), trim: None, shots: Vec::new(),
         });
         let studio = self.studio.as_ref().unwrap();
@@ -960,7 +970,9 @@ impl Core {
             if studio.trim.as_ref().is_none_or(|trim| trim.0 != wanted) {
                 studio.trim = Some((wanted, collage::trim(wanted.0, wanted.1, wanted.2, wanted.3, wanted.4)));
             }
-            studio.stage.add(&studio.trim.as_ref().unwrap().1, None, false);
+            if self.settings.camera_move == Move::Off {
+                studio.stage.add(&studio.trim.as_ref().unwrap().1, None, false);
+            }
         }
         let tall = screen.1 > screen.0;
         let scale = if tall { upright::scale(screen.0, screen.1) } else { screen.1 / 800.0 };
@@ -976,6 +988,7 @@ impl Core {
                 (settings.width, settings.offset_x) = (88.0, 0.0);
             }
         }
+        settings.width *= moves::room(self.settings.camera_move, self.settings.move_power / 100.0);
         if self.awake {
             let frame = Frame {
                 now, delta, position, screen, scale, opacity,
@@ -989,6 +1002,20 @@ impl Core {
             };
             let (stage, behind) = (&mut studio.stage, if tall { settings.person == Person::Behind } else { settings.person != Person::Front });
             self.overlay.draw(&frame, &mut |key, canvas| stage.add(canvas, photo, key & BACK != 0 || (key & FRONT == 0 && behind)));
+        }
+        if photo.is_some() {
+            // Kamera yang bergerak membawa liriknya, tetapi bingkainya tetap diam
+            let score = Score { position, playing: self.view.playing, lines: self.overlay.lines() };
+            let shot = studio.moves.step(now, delta, &score, self.settings.camera_move, self.settings.move_power / 100.0, person.map(|_| body.head));
+            if let Some(shot) = shot {
+                let stage = &mut studio.stage;
+                studio.reel.film(&shot, &mut stage.pixels, stage.width, stage.height);
+            }
+            if self.settings.camera_move == Move::Off {
+                studio.reel = Reel::default();
+            } else if let Some(trim) = studio.trim.as_ref().filter(|_| !part) {
+                studio.stage.add(&trim.1, None, false);
+            }
         }
         if photo.is_none() {
             studio.stage.add(&notice(t(self.view.camera.message()), scale, screen), None, false);

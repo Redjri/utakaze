@@ -12,7 +12,8 @@ use utakaze::{
     library::{self, Library},
     look::{Grade, Look},
     lyrics::{matching::{from_browser, song_key}, service::LyricsService, Line, Track},
-    music::{demo, position::PositionEstimator, Session},
+    music::{beat::BeatTracker, demo, position::PositionEstimator, Session},
+    moves::{self, Moves, Score, Take},
     overlay::{reading, Frame, Overlay, Song, Touch, BACK, FRONT},
     person::{head::{Head, Heads}, Body, Detector, Follow, Person, Seat, COLUMNS, ROWS},
     presets,
@@ -54,6 +55,11 @@ struct App {
     follow: Follow,
     person: Option<Person>,
     upright: Upright,
+    moves: Moves,
+    /// Kepala orang di gambar terakhir, supaya kameranya bergerak ke arahnya.
+    face: Option<(f32, f32)>,
+    shot: Vec<f32>,
+    beats: BeatTracker,
     shown: f32,
     // Bagian pekerja latar belakang
     pixels: Vec<u32>,
@@ -133,6 +139,7 @@ pub extern "C" fn menu() -> usize {
         "extra": list(Extra::ALL, Extra::label),
         "outfits": presets::OUTFITS.iter().map(|(name, hat, glasses, extra)| json!([names(name), { "hat": hat, "glasses": glasses, "extra": extra }])).collect::<Vec<_>>(),
         "effect": list(Effect::ALL, Effect::label),
+        "cameraMove": list(Move::ALL, Move::label),
         "mode": list(Mode::ALL, Mode::label),
         "person": list(utakaze::settings::Person::ALL, utakaze::settings::Person::label),
         "decor": list(Decor::ALL, Decor::label),
@@ -441,6 +448,7 @@ pub extern "C" fn draw(now: f64, delta: f32, position: f64, playing: bool, width
         app.shown = (app.shown + if needed { delta / 0.45 } else { -delta / 0.9 }).clamp(0.0, 1.0);
         let person = app.person.as_ref();
         let body = app.follow.step(person, delta);
+        app.face = person.map(|_| body.head);
         if app.shown <= 0.0 {
             return;
         }
@@ -466,6 +474,7 @@ pub extern "C" fn draw(now: f64, delta: f32, position: f64, playing: bool, width
                 (settings.width, settings.offset_x) = (88.0, 0.0);
             }
         }
+        settings.width *= moves::room(settings.camera_move, settings.move_power / 100.0);
         let frame = Frame {
             now, delta, position, playing, scale,
             screen: (width, height),
@@ -489,6 +498,29 @@ pub extern "C" fn draw(now: f64, delta: f32, position: f64, playing: bool, width
             unsafe { piece(canvas.pixels.as_ptr(), canvas.x, canvas.y, canvas.width, canvas.height, behind as i32 | loose << 1) };
         });
     });
+}
+
+/// Kerasnya bass dari lagu yang diputar sendiri. Lagu aplikasi lain tidak bisa didengar di HP,
+/// jadi gerakan kameranya mengikuti awal setiap kata.
+#[no_mangle]
+pub extern "C" fn bass(level: f64, now: f64) {
+    with(|app| if let Some(strength) = app.beats.process(level, now) {
+        app.moves.hit(strength, now);
+    });
+}
+
+/// Gerakan kamera untuk gambar ini: 13 angka untuk kartu grafis, atau kosong kalau kameranya diam.
+#[no_mangle]
+pub extern "C" fn camera(now: f64, delta: f32, position: f64, playing: bool) -> *const f32 {
+    with(|app| {
+        let score = Score { position: position + app.settings.timing as f64, playing, lines: app.overlay.lines() };
+        let shot = app.moves.step(now, delta, &score, app.settings.camera_move, app.settings.move_power / 100.0, app.face);
+        let Some(shot) = shot else { return std::ptr::null() };
+        let take = |take: Take| [take.center.0, take.center.1, take.zoom, take.turn];
+        app.shot = [take(shot.from), take(shot.to)].concat();
+        app.shot.extend([shot.split, shot.ghost.0, shot.ghost.1, shot.slice, shot.seed as f32]);
+        app.shot.as_ptr()
+    })
 }
 
 /// Huruf yang belum punya font: 0 = tidak ada, atau kode hurufnya.

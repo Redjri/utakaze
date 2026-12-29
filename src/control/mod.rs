@@ -1187,6 +1187,25 @@ impl Panel<'_> {
             self.switch("Muncul per kata", settings.word_by_word, |s| s.word_by_word = !s.word_by_word);
         }
         self.rule();
+        self.folded("Gerakan kamera", Move::ALL, settings.camera_move, Move::label, |s, v| s.camera_move = v);
+        self.hint(match settings.camera_move {
+            Move::Off => "Kameranya diam.",
+            Move::Punch => "Kamera menerjang ke wajah di setiap beat.",
+            Move::Shake => "Kamera terguncang seperti di konser.",
+            Move::Swing => "Kamera miring ke kiri dan kanan bergantian.",
+            Move::Push => "Kamera mendekat pelan di setiap baris.",
+            Move::Spin => "Gambar berputar penuh saat barisnya berganti.",
+            Move::Whip => "Kamera menyapu ke samping saat barisnya berganti.",
+            Move::Glitch => "Warna terpisah dan gambar terpotong di setiap beat.",
+            Move::Trail => "Bayangan gambar membesar keluar di setiap beat.",
+        });
+        if settings.camera_move != Move::Off {
+            self.slider("Kekuatan gerakan", settings.move_power, (10.0, 100.0, 1.0), "%", |s, v| s.move_power = v);
+            if matches!(settings.camera_move, Move::Spin | Move::Whip) {
+                self.hint("Makin kuat, makin sering.");
+            }
+        }
+        self.rule();
         self.folded("Filter", Filter::ALL, settings.filter, Filter::label, |s, v| s.filter = v);
         if settings.filter != Filter::Off {
             self.slider("Kekuatan filter", settings.filter_amount, (0.0, 100.0, 1.0), "%", |s, v| s.filter_amount = v);

@@ -65,6 +65,8 @@ export class Core {
   openList(library, list) { return this.hear(this.raw.open_list(this.say([library, list]))); }
   nameSong(title, artist) { return this.hear(this.raw.name_song(this.say([title, artist]))); }
   timed(text, duration) { return this.hear(this.raw.read_lyrics(this.say([text, duration]))); }
+  /** Gerakan kamera untuk gambar ini, atau null kalau diam. */
+  camera(now, delta, position, playing) { const at = this.raw.camera(now, delta, position, playing); return at ? new Float32Array(this.raw.memory.buffer, at, 13).slice() : null; }
   book(bytes) { this.put(bytes); this.raw.reading_book(); }
 
   font(kind, bytes) { this.put(bytes); this.raw.font(kind); }

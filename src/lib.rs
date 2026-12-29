@@ -9,6 +9,7 @@ pub mod film;
 pub mod look;
 pub mod lyrics;
 pub mod motion;
+pub mod moves;
 pub mod music;
 pub mod overlay;
 pub mod person;
